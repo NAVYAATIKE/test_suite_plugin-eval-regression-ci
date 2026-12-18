@@ -1,0 +1,13 @@
+services:
+  test-suite-plugin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: test-suite-plugin
+    restart: unless-stopped
+    ports:
+      - "7095:7095"
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs

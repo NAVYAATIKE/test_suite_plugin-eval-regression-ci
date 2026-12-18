@@ -1,0 +1,35 @@
+# Extra packages this eval harness needs on top of the target agent repo's own
+# requirements.txt (which provides langgraph, snowflake, pandas, Jinja2, etc.).
+# The CI workflow installs both files, this one second - so an explicit pin
+# here always wins over whatever the agent repo's own requirements.txt has,
+# without us needing to edit that file.
+flakestorm==2.0.0
+bleach==6.4.0
+RapidFuzz==3.14.6
+openpyxl==3.1.5
+# Not in the agent repo's committed requirements.txt at all (checked: neither
+# main nor divya/EWIphase2 have it) - cli.py's `import rubriceval` needs it.
+rubric-eval==0.2.0
+# The agent repo's committed pin (pydantic-settings==2.6.1) is incompatible
+# with the pydantic version that resolves alongside it, and crashes fastmcp's
+# own Settings() init on a fresh install with:
+#   TypeError: _field_name_for_signature() missing 1 required positional
+#   argument: 'validate_by_alias'
+# This explicit pin overrides that broken one.
+pydantic-settings==2.15.0
+# Everything below is also missing from the agent repo's committed
+# requirements.txt entirely (confirmed via diff against both main and
+# divya/EWIphase2) - these are real agent dependencies (DB, metrics, tests),
+# not eval-only ones, but the committed file lacks them regardless.
+pandas
+pytest
+pytest-asyncio
+sqlalchemy[asyncio]==2.0.41
+snowflake-connector-python>=3.14.0
+snowflake-sqlalchemy>=1.9.0
+redis[hiredis]==7.4.0
+reportlab==4.2.5
+# EWI_db.py calls logfire.instrument_sqlalchemy() unconditionally - this extra
+# provides that instrumentation; without it the call raises and init_db_engine()
+# (and therefore init_agent()) fails before the engine is ever usable.
+logfire[sqlalchemy]

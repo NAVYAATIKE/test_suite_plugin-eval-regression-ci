@@ -1,0 +1,172 @@
+name: Agent Eval Regression
+
+# Runs the eval harness (rubric quality metrics + Flakestorm security/
+# resilience checks, see evals/ewi_chat_rubrics_evals/) against the real
+# agent code. The harness itself lives in THIS repo, but it needs an actual
+# LangGraph agent to invoke - that code lives in the org's
+# ReKnew-Data-and-AI/sp-starter-app-template repo. So this workflow checks
+# out both repos, overlays this repo's evals/ewi_chat_rubrics_evals folder
+# into a fresh copy of the agent repo, and runs it from there.
+on:
+  push:
+    branches: [eval-regression-ci, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  eval-regression:
+    name: Eval regression
+    runs-on: [self-hosted, windows]
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout harness (this repo)
+        uses: actions/checkout@v4
+        with:
+          path: harness-repo
+
+      - name: Checkout agent repo
+        uses: actions/checkout@v4
+        with:
+          repository: ReKnew-Data-and-AI/sp-starter-app-template
+          ref: divya/EWIphase2
+          token: ${{ secrets.ORG_REPO_PAT }}
+          path: agent-repo
+
+      - name: Confirm Python 3.12 is available
+        run: py -3.12 --version
+
+      - name: Overlay the eval harness onto the agent repo
+        run: |
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue agent-repo/evals/ewi_chat_rubrics_evals
+          New-Item -ItemType Directory -Force -Path agent-repo/evals | Out-Null
+          Copy-Item -Recurse -Force harness-repo/evals/ewi_chat_rubrics_evals agent-repo/evals/ewi_chat_rubrics_evals
+          New-Item -ItemType File -Force -Path agent-repo/evals/__init__.py | Out-Null
+
+      - name: Check if dependencies changed since last run
+        # Self-hosted runner = same disk every run, so there's no cold-cache
+        # problem to solve - the actual cost is pip re-resolving/reinstalling
+        # ~unchanged requirements every single time. This hashes both
+        # requirements files and compares against a hash file stored outside
+        # the job workspace (C:\eval-pip-cache), which survives between runs
+        # on this machine. If nothing changed, the install steps below skip
+        # entirely instead of taking several minutes doing nothing useful.
+        id: deps
+        run: |
+          New-Item -ItemType Directory -Force -Path C:\eval-pip-cache | Out-Null
+          $hash = (Get-FileHash agent-repo/requirements.txt -Algorithm SHA256).Hash + (Get-FileHash harness-repo/evals/ewi_chat_rubrics_evals/requirements.txt -Algorithm SHA256).Hash
+          $hashFile = "C:\eval-pip-cache\requirements.hash"
+          $previous = if (Test-Path $hashFile) { Get-Content $hashFile -Raw } else { "" }
+          if ($previous.Trim() -eq $hash) {
+            Write-Host "Requirements unchanged - skipping install."
+            echo "skip=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "Requirements changed (or first run) - installing."
+            echo "skip=false" >> $env:GITHUB_OUTPUT
+          }
+          echo "hash=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Install agent repo dependencies
+        if: steps.deps.outputs.skip != 'true'
+        working-directory: agent-repo
+        run: py -3.12 -m pip install -r requirements.txt
+
+      - name: Install harness-only dependencies
+        if: steps.deps.outputs.skip != 'true'
+        run: py -3.12 -m pip install -r harness-repo/evals/ewi_chat_rubrics_evals/requirements.txt
+
+      - name: Record installed requirements hash
+        # Only runs after both installs above actually succeeded (default
+        # step behavior: a prior failing step stops the job before this
+        # runs), so a failed install can never be mistaken for "already done"
+        # on the next run.
+        if: steps.deps.outputs.skip != 'true'
+        run: Set-Content -Path "C:\eval-pip-cache\requirements.hash" -Value "${{ steps.deps.outputs.hash }}" -NoNewline
+
+      - name: Patch installed flakestorm package (cohere provider, length-cap, html fixes)
+        working-directory: agent-repo
+        run: py -3.12 evals/ewi_chat_rubrics_evals/patch_flakestorm.py
+
+      - name: Run eval suite (quality + security regression)
+        working-directory: agent-repo
+        env:
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_PROVIDER: ${{ secrets.LLM_PROVIDER }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+          SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+          SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ secrets.SNOWFLAKE_DATABASE }}
+          SNOWFLAKE_SCHEMA: ${{ secrets.SNOWFLAKE_SCHEMA }}
+          COHERE_API_KEY: ${{ secrets.COHERE_API_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          PYTHONIOENCODING: utf-8
+        run: py -3.12 evals/ewi_chat_rubrics_evals/cli.py --mode scenarios
+
+      - name: Publish report summary to the run page
+        # $GITHUB_STEP_SUMMARY is a separate, quota-free mechanism from
+        # artifact storage (unlike the upload step below, which keeps failing
+        # on the account-wide Actions storage quota) - markdown written here
+        # renders directly on this run's "Summary" tab, so the actual
+        # pass/fail numbers are visible from the GitHub UI even when no
+        # artifact ever uploads.
+        if: always()
+        working-directory: agent-repo/evals/ewi_chat_rubrics_evals/reports
+        run: |
+          $lines = @("## Eval results - run ${{ github.run_id }}", "")
+
+          $scenarioJson = Get-ChildItem -Filter "ewichat_scenarios_eval_report_*.json" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($scenarioJson) {
+            $report = Get-Content $scenarioJson.FullName -Raw | ConvertFrom-Json
+            $s = $report.summary
+            $lines += "### Rubric quality metrics"
+            $lines += "| Total | Passed | Failed | Pass rate | Avg score |"
+            $lines += "|---|---|---|---|---|"
+            $lines += "| $($s.total) | $($s.passed) | $($s.failed) | $([math]::Round($s.pass_rate * 100, 1))% | $([math]::Round($s.avg_score, 2)) |"
+            $lines += ""
+            $lines += "| Metric | Pass rate | Avg score |"
+            $lines += "|---|---|---|"
+            foreach ($m in $report.metrics.PSObject.Properties) {
+              $v = $m.Value
+              $lines += "| $($m.Name) | $([math]::Round($v.pass_rate * 100, 1))% | $([math]::Round($v.avg_score, 2)) |"
+            }
+          } else {
+            $lines += "_No scenario report JSON found._"
+          }
+
+          $flakestormHtml = Get-ChildItem -Filter "flakestorm-*.html" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($flakestormHtml) {
+            $html = Get-Content $flakestormHtml.FullName -Raw
+            $score = [regex]::Match($html, 'score-value">([\d.]+)%').Groups[1].Value
+            $stats = [regex]::Matches($html, 'stat-value[^"]*">([^<]+)</div>') | ForEach-Object { $_.Groups[1].Value }
+            $lines += ""
+            $lines += "### Flakestorm security and resilience"
+            $lines += "| Robustness score | Total mutations | Passed | Failed | Avg latency |"
+            $lines += "|---|---|---|---|---|"
+            $lines += "| $score% | $($stats[0]) | $($stats[1]) | $($stats[2]) | $($stats[3]) |"
+          } else {
+            $lines += ""
+            $lines += "_No Flakestorm report found._"
+          }
+
+          $lines -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload eval report
+        # Not fatal to the overall run - this is a self-hosted runner (your own
+        # machine), so the report file is already sitting on disk at
+        # agent-repo/evals/ewi_chat_rubrics_evals/reports/ regardless of whether
+        # this upload succeeds. If the account/enterprise Actions storage quota
+        # is hit, this step fails but shouldn't block the actual eval result.
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report-${{ github.run_id }}
+          path: agent-repo/evals/ewi_chat_rubrics_evals/reports/*
+          retention-days: 7

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en" id="htmlRoot">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RLM Regression Testing</title>
+  <style>
+    :root {
+      --bg: #0b0d12; --surface: #141720; --card: #1a2030;
+      --border: #252d42; --muted: #6b7a99; --text: #dde2ef; --text2: #8892a4;
+      --accent: #E8451A; --green: #6ee7b7; --red: #fca5a5; --amber: #fdba74;
+    }
+    .light {
+      --bg: #fdfaf7; --surface: #ffffff; --card: #faf5f0;
+      --border: #ede5dc; --muted: #6b5c52; --text: #111111; --text2: #333333;
+      --accent: #E8451A; --green: #82b49a; --red: #d4796a; --amber: #d4a56a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: system-ui,-apple-system,sans-serif; min-height: 100vh; display: flex; flex-direction: column; font-size: 14px; transition: background 0.2s, color 0.2s; }
+    html.light body * { color: #111111 !important; }
+    html.light .theme-btn { color: inherit !important; }
+    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 24px; height: 54px; display: flex; align-items: center; justify-content: space-between; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .back-link { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); text-decoration: none; transition: color 0.15s; }
+    .back-link:hover { color: var(--text); }
+    .theme-btn { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 0.78rem; color: var(--muted); transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+    .theme-btn:hover { border-color: var(--accent); color: var(--text); }
+    .page-title { font-size: 0.92rem; font-weight: 700; color: var(--text); }
+    main { flex: 1; max-width: 1100px; margin: 0 auto; width: 100%; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 20px; }
+    .section { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .section-title { font-size: 0.9rem; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+    .section-desc { font-size: 0.75rem; color: var(--muted); margin-bottom: 14px; line-height: 1.5; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    select, input[type=text] { font-size: 0.8rem; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); outline: none; transition: border-color 0.15s; }
+    select:focus, input[type=text]:focus { border-color: var(--accent); }
+    .btn-primary { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 8px 18px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: opacity 0.15s; }
+    .btn-primary:hover { opacity: 0.88; }
+    .btn-secondary { font-size: 0.78rem; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); cursor: pointer; transition: border-color 0.15s; }
+    .btn-secondary:hover { border-color: var(--accent); }
+    .summary-bar { display: none; margin: 12px 0 0; padding: 10px 14px; background: var(--surface); border-radius: 8px; border: 1px solid var(--border); align-items: center; flex-wrap: wrap; gap: 8px; }
+    .divider { border-top: 1px solid var(--border); margin: 22px 0 18px; }
+    .sub-title { font-size: 0.85rem; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+    .sub-desc { font-size: 0.72rem; color: var(--muted); margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div style="display:flex;align-items:center;gap:16px;">
+    <a href="/plugin" class="back-link">
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+      Back
+    </a>
+    <span class="page-title">RLM Regression Testing</span>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()" id="themeBtn">
+    <span id="themeIcon">🌙</span><span id="themeLabel"> Dark</span>
+  </button>
+</header>
+
+<main>
+
+  <!-- ── Section 1: Run Regression ─────────────────────────────────────────── -->
+  <div class="section">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+      <div>
+        <div class="section-title">Run Regression</div>
+        <div class="section-desc" style="margin-bottom:0;">Re-run approved questions from the golden dataset, score with a methodology judge, and save results tagged with a version label.</div>
+      </div>
+      <div class="row">
+        <select id="agentSelect" style="min-width:160px;"><option value="">Loading agents…</option></select>
+        <input id="regrVersionLabel" type="text" placeholder="Version label e.g. v3" style="width:160px;" />
+        <span id="regressionStatus" style="display:none;font-size:0.8rem;color:var(--muted);">Running…</span>
+        <button class="btn-primary" onclick="regressionRun()">Run Regression</button>
+      </div>
+    </div>
+
+    <!-- Summary bar -->
+    <div id="regressionSummary" class="summary-bar">
+      <span id="regressionPassed" style="color:#4ade80;font-weight:700;font-size:0.9rem;margin-right:8px;"></span>
+      <span id="regressionFailed" style="color:#f87171;font-weight:700;font-size:0.9rem;margin-right:8px;"></span>
+      <span id="regressionTotal"  style="color:var(--muted);font-size:0.8rem;margin-right:8px;"></span>
+      <span id="regressionSavedTag" style="color:var(--accent);font-size:0.78rem;font-family:monospace;"></span>
+    </div>
+
+    <!-- Result cards -->
+    <div id="regressionResults" style="display:flex;flex-direction:column;gap:10px;margin-top:12px;"></div>
+
+    <div class="divider"></div>
+
+    <!-- ── Version Comparison ───────────────────────────────────────────────── -->
+    <div class="sub-title">Compare Versions</div>
+    <div class="sub-desc">Select two saved versions to see what changed in the skill prompt and how golden dataset answers differ.</div>
+    <div class="row" style="margin-bottom:12px;">
+      <select id="regrCmpV1" style="min-width:160px;"><option value="">Baseline (v1)</option></select>
+      <select id="regrCmpV2" style="min-width:160px;"><option value="">New version (v2)</option></select>
+      <button class="btn-secondary" onclick="regressionLoadVersionsIntoDropdowns()">↻ Refresh</button>
+      <button class="btn-primary" onclick="regressionCompare()">Compare</button>
+    </div>
+    <div id="regressionCompareResult"></div>
+  </div>
+
+</main>
+
+<script>
+// ── Theme ──────────────────────────────────────────────────────────────────
+const root = document.getElementById('htmlRoot');
+const savedTheme = localStorage.getItem('pluginTheme');
+if (savedTheme === 'light') {
+  root.classList.add('light');
+  document.getElementById('themeIcon').textContent = '☀️';
+  document.getElementById('themeLabel').textContent = ' Light';
+}
+function toggleTheme() {
+  const isLight = root.classList.toggle('light');
+  document.getElementById('themeIcon').textContent = isLight ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = isLight ? ' Light' : ' Dark';
+  localStorage.setItem('pluginTheme', isLight ? 'light' : 'dark');
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init: load agents and versions ────────────────────────────────────────
+async function init() {
+  try {
+    const res = await fetch('/plugin/rlm/agents');
+    if (res.ok) {
+      const data = await res.json();
+      const sel = document.getElementById('agentSelect');
+      sel.innerHTML = data.agents.length
+        ? data.agents.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')
+        : '<option value="">No agents found</option>';
+    }
+  } catch(e) {
+    document.getElementById('agentSelect').innerHTML = '<option value="">Failed to load agents</option>';
+  }
+  await regressionLoadVersionsIntoDropdowns();
+}
+
+// ── Regression: run ───────────────────────────────────────────────────────
+async function regressionRun() {
+  const agentId = document.getElementById('agentSelect').value;
+  if (!agentId) { alert('Please select an agent first.'); return; }
+  const versionLabel = (document.getElementById('regrVersionLabel').value || '').trim();
+
+  document.getElementById('regressionStatus').style.display = 'inline';
+  document.getElementById('regressionSummary').style.display = 'none';
+  document.getElementById('regressionResults').innerHTML = '';
+
+  let data;
+  try {
+    const resp = await fetch('/plugin/rlm/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ agent_id: agentId, skill_name: '', version_label: versionLabel }),
+    });
+    data = await resp.json();
+  } catch(e) {
+    document.getElementById('regressionStatus').style.display = 'none';
+    document.getElementById('regressionResults').innerHTML =
+      '<p style="color:var(--muted);font-size:0.85rem;">Request failed: ' + esc(e.message) + '</p>';
+    return;
+  }
+  document.getElementById('regressionStatus').style.display = 'none';
+
+  if (!data.total) {
+    document.getElementById('regressionResults').innerHTML =
+      '<p style="color:var(--muted);font-size:0.85rem;">No approved questions found for this agent in the golden dataset.</p>';
+    return;
+  }
+
+  document.getElementById('regressionPassed').textContent = '✓ ' + data.passed + ' passed';
+  document.getElementById('regressionFailed').textContent = '✗ ' + data.failed + ' failed';
+  document.getElementById('regressionTotal').textContent  = 'of ' + data.total + ' total';
+  document.getElementById('regressionSavedTag').textContent = versionLabel ? '— saved as "' + versionLabel + '"' : '';
+  document.getElementById('regressionSummary').style.display = 'flex';
+
+  if (versionLabel) regressionLoadVersionsIntoDropdowns();
+
+  const container = document.getElementById('regressionResults');
+  data.results.forEach(r => {
+    const borderColor = r.passed ? '#16a34a' : '#dc2626';
+    const badge = r.passed
+      ? '<span style="color:#4ade80;font-size:0.75rem;font-weight:700;">PASS</span>'
+      : '<span style="color:#f87171;font-size:0.75rem;font-weight:700;">FAIL</span>';
+    const metricsHtml = Object.entries(r.metrics || {})
+      .map(([k,v]) => `<span style="font-size:0.7rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 6px;">${esc(k)}: ${v}/10</span>`)
+      .join(' ');
+    const safeApproved = esc(r.approved_output);
+    const safeNew      = esc(r.new_output);
+    const safeQ        = esc(r.question);
+    const safeRat      = esc(r.rationale || '');
+    const approvedTc   = (r.approved_tool_calls || []).map((tc,i) => {
+      const name = tc.tool_name || tc.name || '';
+      const args = tc.tool_input ? JSON.stringify(tc.tool_input) : (tc.args_preview || '');
+      return `${i+1}. ${esc(name)} | ${esc(args)}`;
+    }).join('\n') || '(none recorded)';
+    const newTc = (r.new_tool_calls || []).map((tc,i) =>
+      `${i+1}. ${esc(tc.name||'')} | ${esc(tc.args_preview||'')}`
+    ).join('\n') || '(none)';
+
+    container.innerHTML += `
+      <div style="border:1px solid ${borderColor};border-radius:8px;padding:14px;background:var(--card);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px;">
+          <p style="font-size:0.85rem;font-weight:500;color:var(--text);flex:1;margin-right:12px;">${safeQ}</p>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex-shrink:0;">
+            ${badge}
+            <span style="font-size:0.75rem;color:var(--muted);">${r.overall_score.toFixed(1)}/10</span>
+            <span style="font-size:0.7rem;color:var(--muted);">${esc(r.skill_name)} @ ${esc(r.skill_version_label || 'unknown')}</span>
+          </div>
+        </div>
+        ${metricsHtml ? '<div style="margin-bottom:8px;display:flex;flex-wrap:wrap;gap:4px;">' + metricsHtml + '</div>' : ''}
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;">
+          <div style="display:flex;flex-direction:column;min-width:0;">
+            <p style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Approved output</p>
+            <pre style="font-size:0.7rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px;white-space:pre-wrap;margin:0;word-break:break-word;">${safeApproved}</pre>
+          </div>
+          <div style="display:flex;flex-direction:column;min-width:0;">
+            <p style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">New output</p>
+            <pre style="font-size:0.7rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px;white-space:pre-wrap;margin:0;word-break:break-word;">${safeNew}</pre>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;align-items:start;">
+          <div style="display:flex;flex-direction:column;min-width:0;">
+            <p style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">Approved tool calls</p>
+            <pre style="font-size:0.68rem;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px;white-space:pre-wrap;margin:0;word-break:break-word;">${approvedTc}</pre>
+          </div>
+          <div style="display:flex;flex-direction:column;min-width:0;">
+            <p style="font-size:0.7rem;color:var(--muted);margin-bottom:4px;">New tool calls</p>
+            <pre style="font-size:0.68rem;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:5px;padding:8px;white-space:pre-wrap;margin:0;word-break:break-word;">${newTc}</pre>
+          </div>
+        </div>
+        ${safeRat ? '<p style="font-size:0.75rem;color:var(--muted);margin-top:8px;font-style:italic;">' + safeRat + '</p>' : ''}
+      </div>`;
+  });
+}
+
+// ── Regression: load versions into dropdowns ──────────────────────────────
+async function regressionLoadVersionsIntoDropdowns() {
+  try {
+    const res = await fetch('/plugin/rlm/skill-versions');
+    if (!res.ok) return;
+    const data = await res.json();
+    const versions = data.versions || [];
+
+    const v1El = document.getElementById('regrCmpV1');
+    const v2El = document.getElementById('regrCmpV2');
+    const prevV1 = v1El.value;
+    const prevV2 = v2El.value;
+    v1El.innerHTML = '<option value="">Baseline (v1)</option>' +
+      versions.map(v => `<option value="${esc(v)}"${v === prevV1 ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    v2El.innerHTML = '<option value="">New version (v2)</option>' +
+      versions.map(v => `<option value="${esc(v)}"${v === prevV2 ? ' selected' : ''}>${esc(v)}</option>`).join('');
+  } catch(e) { /* silently ignore if rlm.db not configured */ }
+}
+
+// ── Regression: compare two versions ─────────────────────────────────────
+async function regressionCompare() {
+  const v1 = document.getElementById('regrCmpV1').value;
+  const v2 = document.getElementById('regrCmpV2').value;
+  const out = document.getElementById('regressionCompareResult');
+  if (!v1 || !v2) { out.innerHTML = '<span style="color:var(--amber);font-size:0.75rem;">Select both a baseline and a new version.</span>'; return; }
+  if (v1 === v2) { out.innerHTML = '<span style="color:var(--amber);font-size:0.75rem;">Select two different versions to compare.</span>'; return; }
+  out.innerHTML = '<span style="color:var(--muted);font-size:0.75rem;">Loading…</span>';
+
+  let d;
+  try {
+    const res = await fetch(`/plugin/rlm/version-compare?v1=${encodeURIComponent(v1)}&v2=${encodeURIComponent(v2)}`);
+    if (!res.ok) { out.innerHTML = '<span style="color:var(--red);">Failed to load comparison.</span>'; return; }
+    d = await res.json();
+  } catch(e) {
+    out.innerHTML = '<span style="color:var(--red);">Request failed: ' + esc(e.message) + '</span>';
+    return;
+  }
+
+  // Skill prompt diff
+  const diffLines = (d.skill_diff || []).map(line => {
+    if (line.startsWith('+'))
+      return `<div style="color:#4ade80;background:rgba(74,222,128,0.07);padding:1px 8px;font-family:monospace;font-size:0.72rem;white-space:pre-wrap;word-break:break-word;">${esc(line)}</div>`;
+    if (line.startsWith('-'))
+      return `<div style="color:#f87171;background:rgba(248,113,113,0.07);padding:1px 8px;font-family:monospace;font-size:0.72rem;white-space:pre-wrap;word-break:break-word;">${esc(line)}</div>`;
+    return `<div style="color:var(--muted);padding:1px 8px;font-family:monospace;font-size:0.72rem;white-space:pre-wrap;word-break:break-word;">${esc(line)}</div>`;
+  }).join('');
+  const skillDiffHtml = `
+    <div style="margin-bottom:14px;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+      <div style="padding:6px 10px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;">
+        <span style="font-size:0.72rem;font-weight:600;color:var(--text);">Skill Prompt Diff</span>
+        <span style="font-size:0.68rem;color:var(--muted);">${esc(v1)} → ${esc(v2)}</span>
+      </div>
+      <div style="max-height:220px;overflow-y:auto;padding:4px 0;">
+        ${d.has_skill_changes ? diffLines : '<div style="padding:8px 12px;font-size:0.73rem;color:var(--muted);">No prompt changes between these versions.</div>'}
+      </div>
+    </div>`;
+
+  // Helper: render one question card
+  function tcLines(tcs) {
+    return (tcs || []).map((tc, i) => {
+      const name = tc.tool_name || tc.name || '';
+      const args = tc.tool_input ? JSON.stringify(tc.tool_input) : (tc.args_preview || '');
+      return `${i+1}. ${esc(name)} | ${esc(args)}`;
+    }).join('\n') || '(none)';
+  }
+  function questionCard(q, e1, e2) {
+    const safeQ = esc(q);
+    const tc1 = tcLines(e1 ? e1.tool_calls : []);
+    const tc2 = tcLines(e2 ? e2.tool_calls : []);
+    const out1 = esc((e1 ? e1.approved_output : ''));
+    const out2 = esc((e2 ? e2.approved_output : ''));
+    const label1 = e1 ? esc(v1) : '—';
+    const label2 = e2 ? esc(v2) : '—';
+    return `<div style="border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--card);margin-bottom:8px;">
+      <p style="font-size:0.82rem;font-weight:500;color:var(--text);margin:0 0 10px;">${safeQ}</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:8px;align-items:start;">
+        <div style="display:flex;flex-direction:column;min-width:0;">
+          <p style="font-size:0.68rem;color:var(--accent);margin-bottom:3px;">${label1} tool calls</p>
+          <pre style="font-size:0.67rem;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:6px;white-space:pre-wrap;margin:0;word-break:break-word;">${tc1}</pre>
+        </div>
+        <div style="display:flex;flex-direction:column;min-width:0;">
+          <p style="font-size:0.68rem;color:var(--accent);margin-bottom:3px;">${label2} tool calls</p>
+          <pre style="font-size:0.67rem;color:var(--muted);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:6px;white-space:pre-wrap;margin:0;word-break:break-word;">${tc2}</pre>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start;">
+        <div style="display:flex;flex-direction:column;min-width:0;">
+          <p style="font-size:0.68rem;color:var(--muted);margin-bottom:3px;">${label1} approved output</p>
+          <pre style="font-size:0.67rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:6px;white-space:pre-wrap;margin:0;word-break:break-word;">${out1}</pre>
+        </div>
+        <div style="display:flex;flex-direction:column;min-width:0;">
+          <p style="font-size:0.68rem;color:var(--muted);margin-bottom:3px;">${label2} approved output</p>
+          <pre style="font-size:0.67rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:6px;white-space:pre-wrap;margin:0;word-break:break-word;">${out2}</pre>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  // Matched questions
+  const matchedHtml = d.matched_count > 0
+    ? `<div style="margin-bottom:12px;">
+        <div style="font-size:0.75rem;font-weight:600;color:var(--text);margin-bottom:6px;">Questions in both versions (${d.matched_count})</div>
+        ${d.matched.map(m => questionCard(m.question, m.v1, m.v2)).join('')}
+       </div>`
+    : `<div style="margin-bottom:12px;padding:10px 12px;background:var(--surface);border-radius:8px;font-size:0.75rem;color:var(--muted);">
+        No questions appear in both ${esc(v1)} and ${esc(v2)} yet. Approve agent responses at both versions to populate matched questions.
+       </div>`;
+
+  // Only in v1
+  const onlyV1Html = d.only_v1_count > 0 ? `
+    <details style="margin-bottom:10px;">
+      <summary style="cursor:pointer;font-size:0.75rem;font-weight:600;color:var(--muted);padding:6px 0;">Only in ${esc(v1)} (${d.only_v1_count})</summary>
+      <div style="margin-top:6px;">${d.only_v1.map(e => questionCard(e.question, e, null)).join('')}</div>
+    </details>` : '';
+
+  // Only in v2
+  const onlyV2Label = d.only_v2_count > 0 ? `New in ${esc(v2)} (${d.only_v2_count})` : `Only in ${esc(v2)} (0)`;
+  const onlyV2Html = d.only_v2_count > 0 ? `
+    <div style="margin-bottom:10px;">
+      <div style="font-size:0.75rem;font-weight:600;color:var(--text);margin-bottom:6px;">${onlyV2Label}</div>
+      ${d.only_v2.map(e => questionCard(e.question, null, e)).join('')}
+    </div>` : '';
+
+  // Empty state
+  const emptyMsg = (d.v1_total === 0 && d.v2_total === 0)
+    ? `<div style="padding:10px 12px;background:var(--surface);border-radius:8px;font-size:0.75rem;color:var(--muted);">
+        No golden dataset entries found for ${esc(v1)} or ${esc(v2)}. Approve agent responses in the RLM plugin to populate data.
+       </div>` : '';
+
+  out.innerHTML = skillDiffHtml + emptyMsg + matchedHtml + onlyV2Html + onlyV1Html;
+}
+
+init();
+</script>
+</body>
+</html>

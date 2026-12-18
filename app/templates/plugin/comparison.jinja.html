@@ -1,0 +1,1556 @@
+﻿{% extends "base.jinja.html" %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  /* ── Theme vars scoped to wrapper ── */
+  #cmpWrap {
+    --bg:      #0b0d12; --surface: #141720; --card: #1a2030;
+    --border:  #252d42; --muted:   #6b7a99; --text:  #dde2ef; --text2: #8892a4;
+    --accent:  #E8451A; --green:   #34d399; --red:   #f87171; --amber: #fbbf24;
+    --resp-bg: #080a0f;
+    font-family: system-ui,-apple-system,sans-serif;
+    font-size: 14px;
+  }
+  #cmpWrap.light {
+    --bg:      #f1f5f9; --surface: #ffffff; --card: #f8fafc;
+    --border:  #e2e8f0; --muted:   #64748b; --text:  #1e293b; --text2: #475569;
+    --accent:  #E8451A; --green:   #15803d; --red:   #dc2626; --amber: #b45309;
+    --resp-bg: #f1f5f9;
+  }
+  #cmpWrap * { box-sizing: border-box; }
+  #cmpWrap ::-webkit-scrollbar { width: 5px; height: 5px; }
+  #cmpWrap ::-webkit-scrollbar-track { background: var(--surface); }
+  #cmpWrap ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── inputs ── */
+  .c-input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 8px 12px; font-size: 0.85rem; width: 100%; transition: border-color 0.15s; }
+  .c-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232,69,26,0.1); }
+  .c-lbl { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 5px; }
+  .c-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+
+  /* ── mode tabs ── */
+  .c-mode-tabs { display: inline-flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+  .c-mode-tab  { padding: 6px 16px; border-radius: 6px; font-size: 0.8rem; font-weight: 600; cursor: pointer; color: var(--muted); border: none; background: transparent; transition: all 0.15s; }
+  .c-mode-tab.active { background: var(--accent); color: #fff; }
+
+  /* ── run button ── */
+  .c-run-btn { background: var(--accent); color: #fff; font-weight: 700; font-size: 0.875rem; padding: 9px 22px; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; transition: filter 0.15s; }
+  .c-run-btn:hover { filter: brightness(1.1); }
+  .c-run-btn:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+
+  /* ── model chips ── */
+  .c-chip { display: flex; align-items: center; gap: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; cursor: pointer; transition: border-color 0.15s; }
+  .c-chip:hover { border-color: var(--accent); }
+  .c-chip.active { border-color: var(--accent); background: rgba(232,69,26,0.07); }
+  .c-chip input { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+
+  /* ── result tabs ── */
+  .c-result-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 4px; }
+  .c-result-tab  { padding: 10px 18px; font-size: 0.8rem; font-weight: 600; cursor: pointer; color: var(--muted); border: none; border-bottom: 2px solid transparent; background: transparent; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+  .c-result-tab:hover { color: var(--text); }
+  .c-result-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .c-tab-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* ── badges ── */
+  .c-badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 9999px; font-size: 0.67rem; font-weight: 700; white-space: nowrap; }
+  .b-ok    { background: rgba(52,211,153,0.12); color: var(--green); border: 1px solid rgba(52,211,153,0.2); }
+  .b-err   { background: rgba(239,68,68,0.12);  color: var(--red);   border: 1px solid rgba(239,68,68,0.2); }
+  .b-cheap { background: rgba(52,211,153,0.1);  color: var(--green); border: 1px solid rgba(52,211,153,0.18); }
+  .b-fast  { background: rgba(232,69,26,0.1);  color: var(--accent);border: 1px solid rgba(232,69,26,0.18); }
+
+  /* ── query section ── */
+  .c-query-section { margin-bottom: 20px; }
+  .c-query-lbl  { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 4px; }
+  .c-query-text { font-size: 0.9rem; font-weight: 600; color: var(--text); margin-bottom: 12px; }
+
+  /* ── MODEL CARDS ROW — horizontal scroll ── */
+  .c-cards-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
+  .c-cards-row::-webkit-scrollbar { height: 4px; }
+
+  /* ── single model card ── */
+  .c-model-card {
+    flex: 0 0 270px; min-width: 270px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s; overflow: hidden;
+  }
+  .c-model-card:hover { border-color: var(--accent); }
+  .c-model-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(232,69,26,0.15); }
+  .c-model-card.has-error { border-color: rgba(239,68,68,0.4); }
+  .c-card-head { padding: 10px 12px; background: var(--card); }
+  .c-card-name { font-weight: 700; font-size: 0.86rem; color: var(--text); margin-bottom: 2px; }
+  .c-card-sub  { font-size: 0.66rem; color: var(--muted); font-family: monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-card-badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 5px; }
+  .c-metrics-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); border-top: 1px solid var(--border); }
+  .c-metric { background: var(--surface); padding: 7px 10px; }
+  .c-metric-lbl { font-size: 0.64rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .c-metric-val { font-size: 0.8rem; font-family: monospace; font-weight: 700; color: var(--text); margin-top: 1px; }
+  .c-metric-val.green { color: var(--green); }
+  .c-metric-val.blue  { color: var(--accent); }
+
+  /* ── Detail panel ── */
+  .c-detail-panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin-top: 8px; overflow: hidden; }
+  .c-detail-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .c-detail-head-name { font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; gap: 8px; }
+  .c-detail-close { background: var(--border); border: none; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.78rem; color: var(--muted); transition: background 0.15s; }
+  .c-detail-close:hover { background: var(--muted); color: var(--text); }
+  /* .c-detail-body padding + scroll defined in the Log viewer section below */
+  .c-resp-box { background: var(--resp-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 0.82rem; line-height: 1.7; max-height: 300px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; color: var(--text); font-family: Consolas,monospace; }
+  .c-sec-lbl { font-size: 0.67rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 7px; }
+  hr.c-dv { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+  /* ── Metrics & step tables ── */
+  .c-m-table { width: 100%; border-collapse: collapse; font-size: 0.79rem; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .c-m-table td { padding: 6px 11px; border-bottom: 1px solid var(--border); }
+  .c-m-table tr:last-child td { border-bottom: none; }
+  .c-m-table .ml { color: var(--muted); }
+  .c-m-table .mv { text-align: right; font-family: monospace; font-weight: 600; }
+  .c-s-table { width: 100%; border-collapse: collapse; font-size: 0.72rem; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .c-s-table th { background: var(--surface); color: var(--muted); padding: 5px 9px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 700; }
+  .c-s-table td { padding: 5px 9px; border-bottom: 1px solid var(--border); color: var(--muted); font-family: monospace; }
+  .c-s-table td:first-child { color: var(--text); }
+  .c-s-table tr:last-child td { border-bottom: none; }
+
+  /* ── Charts ── */
+  .c-chart-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .c-chart-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 10px; }
+
+  /* ── Agg table ── */
+  .c-agg-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .c-agg-table th { background: var(--surface); color: var(--muted); font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  .c-agg-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .c-agg-table tr:last-child td { border-bottom: none; }
+  .c-agg-table .cheap-row td { background: rgba(52,211,153,0.05); }
+
+  /* ── Theme toggle ── */
+  .c-theme-btn { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 0.78rem; color: var(--muted); transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+  .c-theme-btn:hover { border-color: var(--accent); color: var(--text); }
+
+  .c-spin { animation: cspin 1s linear infinite; }
+  @keyframes cspin { to { transform: rotate(360deg); } }
+
+  /* ── Evals tab ── */
+  .c-eval-col { flex: 1; min-width: 260px; border-radius: 10px; overflow: hidden; }
+  .c-eval-col-head { padding: 9px 12px; display: flex; align-items: center; gap: 8px; background: var(--card); border-bottom: 1px solid var(--border); }
+  /* .c-eval-col-body padding + scroll defined in the Log viewer section below */
+  .c-score-label { font-size: 0.67rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .c-score-val   { font-size: 0.75rem; font-weight: 700; font-family: monospace; }
+  .c-score-track { height: 5px; border-radius: 3px; background: var(--border); margin-top: 3px; }
+  .c-score-fill  { height: 100%; border-radius: 3px; transition: width 0.5s ease; }
+  .c-eval-resp-box { background: var(--resp-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 0.79rem; line-height: 1.7; max-height: 220px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; color: var(--text); font-family: Consolas,monospace; }
+  .c-eval-trace-tbl { width:100%; border-collapse:collapse; font-size:0.7rem; border:1px solid var(--border); border-radius:7px; overflow:hidden; }
+  .c-eval-trace-tbl th { background:var(--surface); color:var(--muted); padding:4px 8px; border-bottom:1px solid var(--border); text-align:left; font-weight:700; }
+  .c-eval-trace-tbl td { padding:4px 8px; border-bottom:1px solid var(--border); color:var(--muted); font-family:monospace; }
+  .c-eval-trace-tbl td:first-child { color:var(--text); }
+  .c-eval-trace-tbl tr:last-child td { border-bottom:none; }
+
+  /* ── Scrollable detail body & eval columns ── */
+  .c-detail-body { padding: 14px 16px; max-height: 72vh; overflow-y: auto; }
+  .c-eval-col-body { padding: 12px; max-height: 580px; overflow-y: auto; }
+
+  /* ── Tool call / output sub-rows ── */
+  .c-tool-call-row td { background: rgba(251,191,36,0.05); color: var(--amber) !important; font-style: italic; padding: 2px 9px 3px 22px !important; font-size: 0.71rem; }
+  .c-tool-out-row  td { background: rgba(52,211,153,0.05);  color: var(--green)  !important; font-style: italic; padding: 2px 9px 3px 22px !important; font-size: 0.71rem; }
+  .c-tool-node-row td:first-child { color: var(--amber); }
+  .c-tool-node-row td { color: var(--muted); }
+
+  /* ── Log viewer panel ── */
+  .c-log-panel { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .c-log-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .c-log-list { height: 420px; overflow-y: auto; font-family: Consolas,monospace; font-size: 0.74rem; }
+  .c-log-row { display: grid; grid-template-columns: 82px 52px 150px 1fr; gap: 8px; padding: 3px 10px; border-bottom: 1px solid rgba(255,255,255,0.03); align-items: baseline; }
+  .c-log-row:hover { background: rgba(255,255,255,0.02); }
+  .c-log-ts { color: var(--muted); white-space: nowrap; }
+  .c-log-lv { text-align: center; font-weight: 700; font-size: 0.63rem; padding: 1px 3px; border-radius: 3px; white-space: nowrap; }
+  .c-log-mod { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .c-log-msg { color: var(--text); word-break: break-word; }
+  .ll-error { background: rgba(248,113,113,0.18); color: #f87171; }
+  .ll-warn  { background: rgba(251,191,36,0.18);  color: #fbbf24; }
+  .ll-info  { background: rgba(232,69,26,0.18);  color: #4f8ef7; }
+  .ll-debug { background: rgba(52,211,153,0.14);  color: #34d399; }
+  .ll-trace { background: rgba(107,122,153,0.14); color: #6b7a99; }
+  .c-lv-chip { padding: 3px 10px; border-radius: 6px; font-size: 0.68rem; font-weight: 700; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--muted); transition: all 0.15s; }
+  .c-lv-chip.lvc-active { color: #fff; }
+  .c-lv-chip.lvc-error.lvc-active { background: #ef4444; border-color: #ef4444; }
+  .c-lv-chip.lvc-warn.lvc-active  { background: #f59e0b; border-color: #f59e0b; }
+  .c-lv-chip.lvc-info.lvc-active  { background: #3b82f6; border-color: #3b82f6; }
+  .c-lv-chip.lvc-debug.lvc-active { background: #10b981; border-color: #10b981; }
+  .c-lv-chip.lvc-trace.lvc-active { background: #6b7280; border-color: #6b7280; }
+  .c-log-empty { padding: 40px; text-align: center; color: var(--muted); font-size: 0.8rem; }
+
+  /* ── Waterfall ── */
+  .c-wf-row:hover { background: rgba(232,69,26,0.06) !important; }
+  .c-wf-row-sel   { background: rgba(232,69,26,0.13) !important; border-left: 2px solid #E8451A; }
+
+  /* ── Trace detail side panel ── */
+  #cTraceDetailPanel { display:none; position:fixed; right:0; top:0; bottom:0; width:420px; background:var(--surface); border-left:2px solid #E8451A; z-index:9999; overflow-y:auto; box-shadow:-6px 0 32px rgba(0,0,0,0.4); }
+  #cTdpHeader { position:sticky; top:0; z-index:1; background:var(--surface); border-bottom:1px solid var(--border); padding:12px 16px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #cTdpTitle  { font-size:0.84rem; font-weight:700; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #cTdpCloseBtn { background:var(--border); border:none; border-radius:6px; padding:5px 12px; cursor:pointer; font-size:0.75rem; color:var(--muted); white-space:nowrap; flex-shrink:0; }
+  #cTdpCloseBtn:hover { background:var(--accent); color:#fff; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="cmpWrap" style="padding:16px 4px;">
+
+  <!-- ── Header bar ── -->
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 16px;">
+    <img src="data:image/png;base64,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" alt="ReKnew" style="height:26px;width:auto;" onerror="this.style.display='none'">
+    <span style="font-weight:800;font-size:0.95rem;color:var(--text);">ReKnew Eval Plugin</span>
+    <span style="font-size:0.67rem;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:4px;padding:2px 7px;">Plugin</span>
+    <span id="runStatus" style="font-size:0.75rem;color:var(--muted);margin-left:auto;"></span>
+    <button class="c-theme-btn" onclick="cmpToggleTheme()" id="cmpThemeBtn">
+      <span id="cmpThemeIcon">☀</span><span id="cmpThemeLabel">Light</span>
+    </button>
+  </div>
+
+  <!-- ── Config Panel ── -->
+  <div class="c-panel" style="padding:18px;margin-bottom:14px;">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
+      <div>
+        <div class="c-lbl">Agent</div>
+        <select id="agentSelect" class="c-input">
+          {% for agent in agents %}
+          <option value="{{ agent.id }}">{{ agent.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <div class="c-lbl">Query Mode</div>
+        <div class="c-mode-tabs">
+          <button class="c-mode-tab active" id="tabSingle" onclick="cmpSwitchMode('single')">Single Query</button>
+          <button class="c-mode-tab" id="tabBatch" onclick="cmpSwitchMode('batch')">Batch Queries</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="singleMode" style="margin-bottom:14px;">
+      <div class="c-lbl">Query</div>
+      <textarea id="queryInput" class="c-input" rows="3" style="resize:vertical;" placeholder="e.g. What is revenue for Karachi?"></textarea>
+    </div>
+
+    <div id="batchMode" style="display:none;margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <div class="c-lbl">Queries (one per line)</div>
+        <label style="cursor:pointer;display:flex;align-items:center;gap:5px;font-size:0.72rem;color:var(--accent);padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);">
+          <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>Upload .txt/.csv
+          <input type="file" id="csvUpload" accept=".txt,.csv" style="display:none" onchange="cmpHandleFileUpload(event)">
+        </label>
+      </div>
+      <textarea id="batchInput" class="c-input" rows="5" style="resize:vertical;" placeholder="Query 1&#10;Query 2&#10;Query 3"></textarea>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <div class="c-lbl">Models to Compare</div>
+      <div id="modelList" style="display:flex;flex-wrap:wrap;gap:8px;">
+        {% for m in preconfigured_models %}
+        <label class="c-chip{% if loop.index <= 2 %} active{% endif %}">
+          <input type="checkbox" class="model-checkbox"
+            data-model="{{ m.model }}" data-provider="{{ m.provider }}"
+            data-label="{{ m.label }}" data-api-key="{{ m.api_key or '' }}"
+            data-api-base="{{ m.api_base or '' }}"
+            {% if loop.index <= 2 %}checked{% endif %}
+            onchange="this.closest('.c-chip').classList.toggle('active',this.checked)">
+          <div>
+            <div style="font-weight:600;font-size:0.83rem;color:var(--text);">{{ m.label }}</div>
+            <div style="font-size:0.64rem;color:var(--muted);font-family:monospace;">{{ m.provider }} / {{ m.model[:38] }}{% if m.model|length > 38 %}…{% endif %}</div>
+          </div>
+        </label>
+        {% endfor %}
+      </div>
+
+      <!-- Custom model -->
+      <details style="margin-top:10px;">
+        <summary style="cursor:pointer;font-size:0.73rem;color:var(--accent);list-style:none;">+ Add custom model</summary>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+          <input id="customModel"    class="c-input" style="flex:1;min-width:140px;" placeholder="model id">
+          <input id="customProvider" class="c-input" style="width:110px;" placeholder="provider">
+          <input id="customLabel"    class="c-input" style="width:150px;" placeholder="label">
+          <input id="customApiKey"   class="c-input" style="width:150px;" placeholder="API key (opt)">
+          <button onclick="cmpAddCustomModel()" style="background:var(--border);color:var(--text);border:none;border-radius:7px;padding:8px 14px;cursor:pointer;font-size:0.8rem;font-weight:600;">Add</button>
+        </div>
+      </details>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:12px;">
+      <button id="runBtn" class="c-run-btn" onclick="cmpRun()">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+        Run Comparison
+      </button>
+      <div id="loadingIndicator" style="display:none;align-items:center;gap:8px;font-size:0.78rem;color:var(--muted);">
+        <svg class="c-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.5">
+          <circle cx="12" cy="12" r="10" stroke-opacity="0.2"/><path d="M12 2a10 10 0 0 1 10 10"/>
+        </svg>
+        <span id="loadingText">Running…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Results Panel ── -->
+  <div id="resultsPanel" style="display:none;">
+    <div class="c-panel" style="overflow:hidden;">
+      <div class="c-result-tabs" style="justify-content:space-between;align-items:center;padding-right:12px;">
+        <div style="display:flex;">
+          <button class="c-result-tab active" id="rtab-traces"        onclick="cmpSwitchTab('traces')">       <span class="c-tab-dot"></span>Traces</button>
+          <button class="c-result-tab"        id="rtab-evals"         onclick="cmpSwitchTab('evals')">        <span class="c-tab-dot"></span>Evals</button>
+          <button class="c-result-tab"        id="rtab-visualization" onclick="cmpSwitchTab('visualization')"><span class="c-tab-dot"></span>Visualization</button>
+          <button class="c-result-tab"        id="rtab-logs"          onclick="cmpSwitchTab('logs')">         <span class="c-tab-dot"></span>Logs</button>
+          <button class="c-result-tab"        id="rtab-batch"         onclick="cmpSwitchTab('batch')" style="display:none;"><span class="c-tab-dot"></span>Batch Summary</button>
+        </div>
+        <button onclick="cmpExportHtmlReport()" style="background:var(--card);border:1px solid var(--border);border-radius:7px;padding:5px 12px;cursor:pointer;font-size:0.75rem;color:var(--muted);display:flex;align-items:center;gap:5px;flex-shrink:0;transition:all 0.15s;" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--text)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Export Report
+        </button>
+      </div>
+
+      <!-- EVALS -->
+      <div id="rtab-content-evals" style="display:none;padding:16px;">
+        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:12px;">AI judge scores all responses together (comparative) on relevance, depth &amp; completeness. Upload a dataset CSV/TXT with a <code>reference</code> column to also score <b>correctness</b>.</div>
+
+        <!-- Reference input -->
+        <div style="margin-bottom:12px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
+            <div class="c-sec-lbl" style="margin:0;">Reference Answer</div>
+            <span style="font-size:0.68rem;color:var(--muted);">optional — auto-filled from dataset · enables Correctness scoring</span>
+            <label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--accent);padding:3px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg);margin-left:auto;">
+              <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>Upload CSV/TXT
+              <input type="file" id="cmpEvalCsvUpload" accept=".txt,.csv" style="display:none" onchange="cmpHandleFileUpload(event)">
+            </label>
+          </div>
+          <textarea id="cmpEvalReference" class="c-input" rows="2" style="resize:vertical;font-size:0.8rem;" placeholder="Paste the correct/expected answer here, or upload a dataset CSV with a reference column…"></textarea>
+          <div id="cmpDatasetStatus" style="font-size:0.7rem;margin-top:4px;color:var(--muted);"></div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+          <select id="evalQuerySelect" class="c-input" style="display:none;max-width:260px;font-size:0.78rem;" onchange="cmpRenderEvalsForQuery()"></select>
+          <button id="evalScoreBtn" onclick="cmpRunEval()" class="c-run-btn" style="padding:6px 16px;font-size:0.8rem;margin-left:auto;">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+            Score with AI Judge
+          </button>
+        </div>
+        <div id="evalContent" style="overflow-x:auto;"></div>
+      </div>
+
+      <!-- TRACES -->
+      <div id="rtab-content-traces" style="padding:16px;">
+        <div id="singleTracesWrap"></div>
+        <div id="batchTracesWrap" style="display:none;"></div>
+      </div>
+
+      <!-- VISUALIZATION — charts only, no duplicate table -->
+      <div id="rtab-content-visualization" style="display:none;padding:16px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+          <div class="c-chart-panel"><div class="c-chart-label">Input / Output Tokens</div><div style="height:200px;position:relative;"><canvas id="chartTokens"></canvas></div></div>
+          <div class="c-chart-panel"><div class="c-chart-label">Total Tokens</div><div style="height:200px;position:relative;"><canvas id="chartTotalTokens"></canvas></div></div>
+          <div class="c-chart-panel"><div class="c-chart-label">Cost (USD)</div><div style="height:200px;position:relative;"><canvas id="chartCost"></canvas></div></div>
+          <div class="c-chart-panel"><div class="c-chart-label">Latency (ms)</div><div style="height:200px;position:relative;"><canvas id="chartLatency"></canvas></div></div>
+        </div>
+        <div id="batchLineWrap" style="display:none;margin-top:14px;">
+          <div class="c-chart-panel"><div class="c-chart-label">Cost per Query — Trend</div><div style="height:220px;position:relative;"><canvas id="chartBatchLine"></canvas></div></div>
+        </div>
+      </div>
+
+      <!-- LOGS — real-time backend activity viewer -->
+      <div id="rtab-content-logs" style="display:none;padding:16px;">
+        <div class="c-log-panel">
+          <div class="c-log-toolbar">
+            <span style="font-size:0.68rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;flex-shrink:0;">Min Level</span>
+            <button class="c-lv-chip lvc-error" id="lvc-ERROR" onclick="cmpLogSetMinLevel('ERROR')">ERROR</button>
+            <button class="c-lv-chip lvc-warn"  id="lvc-WARN"  onclick="cmpLogSetMinLevel('WARN')">WARN</button>
+            <button class="c-lv-chip lvc-info lvc-active"  id="lvc-INFO"  onclick="cmpLogSetMinLevel('INFO')">INFO</button>
+            <button class="c-lv-chip lvc-debug" id="lvc-DEBUG" onclick="cmpLogSetMinLevel('DEBUG')">DEBUG</button>
+            <button class="c-lv-chip lvc-trace" id="lvc-TRACE" onclick="cmpLogSetMinLevel('TRACE')">TRACE</button>
+            <span id="logCount" style="font-size:0.7rem;color:var(--muted);margin-left:4px;"></span>
+            <span style="margin-left:auto;display:flex;align-items:center;gap:10px;">
+              <label style="display:flex;align-items:center;gap:4px;font-size:0.72rem;color:var(--muted);cursor:pointer;user-select:none;">
+                <input type="checkbox" id="logAutoScroll" checked style="accent-color:var(--accent);width:12px;height:12px;">Auto-scroll
+              </label>
+              <button onclick="cmpLogClear()" style="background:var(--card);border:1px solid var(--border);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:0.7rem;color:var(--muted);transition:all .15s;" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">Clear</button>
+            </span>
+          </div>
+          <!-- column headers -->
+          <div style="display:grid;grid-template-columns:82px 52px 150px 1fr;gap:8px;padding:4px 10px;background:var(--surface);border-bottom:1px solid var(--border);">
+            <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Time</span>
+            <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Level</span>
+            <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Module</span>
+            <span style="font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Message</span>
+          </div>
+          <div id="logList" class="c-log-list">
+            <div class="c-log-empty">No log entries yet — run a comparison to see backend activity here.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BATCH SUMMARY — aggregate table only here -->
+      <div id="rtab-content-batch" style="display:none;padding:16px;">
+        <div class="c-sec-lbl" style="margin-bottom:10px;">Aggregate — all queries combined</div>
+        <div style="overflow-x:auto;border:1px solid var(--border);border-radius:8px;">
+          <table class="c-agg-table">
+            <thead><tr>
+              <th>Model</th><th style="text-align:right">Passed/Total</th>
+              <th style="text-align:right">Input Tok</th><th style="text-align:right">Output Tok</th>
+              <th style="text-align:right">Total Tok</th><th style="text-align:right">Total Cost</th>
+              <th style="text-align:right">Avg Latency</th><th style="text-align:right">Errors</th>
+            </tr></thead>
+            <tbody id="batchAggBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Trace detail side panel ── -->
+<div id="cTraceDetailPanel">
+  <div id="cTdpHeader">
+    <div id="cTdpTitle"></div>
+    <button id="cTdpCloseBtn" onclick="cmpCloseTracePanel()">✕ Close</button>
+  </div>
+  <div id="cTdpBody" style="padding:14px 16px;"></div>
+</div>
+
+<script>
+// ── State ──
+let cmpMode = 'single';
+let _cmpData = null, _cmpLastMode = 'single';
+const _cmpCharts = {};
+let _wfTracePool = [];
+
+const CMP_PALETTE = [
+  { bg:'rgba(79,142,247,0.75)',  border:'#4f8ef7' },
+  { bg:'rgba(249,115,22,0.75)', border:'#f97316' },
+  { bg:'rgba(168,85,247,0.75)', border:'#a855f7' },
+  { bg:'rgba(52,211,153,0.75)', border:'#34d399' },
+  { bg:'rgba(236,72,153,0.75)', border:'#ec4899' },
+  { bg:'rgba(20,184,166,0.75)', border:'#14b8a6' },
+];
+const cmc  = i => CMP_PALETTE[i % CMP_PALETTE.length];
+const cesc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const cn0  = v => (v==null||!isFinite(+v)) ? 0 : +v;
+const cIsLight = () => document.getElementById('cmpWrap').classList.contains('light');
+
+// ── Theme ──
+function cmpToggleTheme() {
+  const light = document.getElementById('cmpWrap').classList.toggle('light');
+  localStorage.setItem('cmpTheme', light ? 'light' : 'dark');
+  document.getElementById('cmpThemeIcon').textContent  = light ? '🌙' : '☀';
+  document.getElementById('cmpThemeLabel').textContent = light ? 'Dark' : 'Light';
+}
+(function cmpInitTheme() {
+  if (localStorage.getItem('cmpTheme') === 'light') {
+    document.getElementById('cmpWrap').classList.add('light');
+    document.getElementById('cmpThemeIcon').textContent  = '🌙';
+    document.getElementById('cmpThemeLabel').textContent = 'Dark';
+  }
+})();
+
+// ── Mode switch ──
+function cmpSwitchMode(mode) {
+  cmpMode = mode;
+  document.getElementById('singleMode').style.display = mode==='single' ? 'block':'none';
+  document.getElementById('batchMode').style.display  = mode==='batch'  ? 'block':'none';
+  document.getElementById('tabSingle').classList.toggle('active', mode==='single');
+  document.getElementById('tabBatch').classList.toggle('active',  mode==='batch');
+}
+
+// ── Tab switch ──
+function cmpSwitchTab(tab) {
+  ['traces','evals','visualization','logs','batch'].forEach(t => {
+    const btn = document.getElementById('rtab-'+t);
+    const div = document.getElementById('rtab-content-'+t);
+    if (!btn||!div) return;
+    btn.classList.toggle('active', t===tab);
+    div.style.display = t===tab ? 'block':'none';
+  });
+  if (tab==='visualization' && _cmpData) {
+    setTimeout(() => {
+      if (_cmpLastMode==='single') cmpRenderVizCharts(_cmpData.results);
+      else cmpRenderVizChartsAgg(_cmpData.aggregate_per_model, _cmpData);
+    }, 50);
+  }
+  if (tab==='evals' && _cmpData) {
+    cmpInitEvalsTab();
+  }
+}
+
+// ── Custom model ──
+function cmpAddCustomModel() {
+  const model    = document.getElementById('customModel').value.trim();
+  const provider = document.getElementById('customProvider').value.trim();
+  const label    = document.getElementById('customLabel').value.trim() || model;
+  const apiKey   = document.getElementById('customApiKey').value.trim();
+  if (!model||!provider) { alert('Model and provider are required.'); return; }
+  const el = document.createElement('label');
+  el.className = 'c-chip active';
+  el.innerHTML = `
+    <input type="checkbox" class="model-checkbox" checked
+      data-model="${cesc(model)}" data-provider="${cesc(provider)}"
+      data-label="${cesc(label)}" data-api-key="${cesc(apiKey)}" data-api-base=""
+      onchange="this.closest('.c-chip').classList.toggle('active',this.checked)">
+    <div>
+      <div style="font-weight:600;font-size:0.83rem;color:var(--text);">${cesc(label)} <span style="font-size:0.65rem;color:var(--muted);">(custom)</span></div>
+      <div style="font-size:0.64rem;color:var(--muted);font-family:monospace;">${cesc(provider)} / ${cesc(model)}</div>
+    </div>`;
+  document.getElementById('modelList').appendChild(el);
+  ['customModel','customProvider','customLabel','customApiKey'].forEach(id => { document.getElementById(id).value=''; });
+}
+
+// ── Selected models ──
+function cmpGetModels() {
+  return Array.from(document.querySelectorAll('.model-checkbox:checked')).map(cb => ({
+    model:cb.dataset.model, provider:cb.dataset.provider, label:cb.dataset.label,
+    api_key:cb.dataset.apiKey||null, api_base:cb.dataset.apiBase||null,
+  }));
+}
+
+// ── Run ──
+async function cmpRun() {
+  const agentId = document.getElementById('agentSelect').value;
+  const models  = cmpGetModels();
+  if (!models.length) { alert('Select at least one model.'); return; }
+  document.getElementById('resultsPanel').style.display = 'none';
+  cmpSetLoading(true, `Running ${models.length} model(s)…`);
+  cmpLogStartPolling();
+  try {
+    if (cmpMode==='single') {
+      const query = document.getElementById('queryInput').value.trim();
+      if (!query) { alert('Enter a query.'); return; }
+      cmpSetLoading(true, `Running through ${models.length} model(s)…`);
+      const data = await cmpPostJson('/plugin/compare', { agent_id:agentId, query, models });
+      cmpRenderSingle(data);
+    } else {
+      const queries = document.getElementById('batchInput').value.split('\n').map(q=>q.trim()).filter(Boolean);
+      if (!queries.length) { alert('Enter at least one query.'); return; }
+      cmpSetLoading(true, `Running ${queries.length} × ${models.length}…`);
+      const data = await cmpPostJson('/plugin/compare/batch', { agent_id:agentId, queries, models });
+      cmpRenderBatch(data);
+    }
+  } catch(e) { alert('Error: ' + e.message); }
+  finally {
+    cmpSetLoading(false);
+    cmpLogStopPolling();
+  }
+}
+
+// ── RENDER SINGLE ──
+function cmpRenderSingle(data) {
+  _cmpData = data; _cmpLastMode = 'single'; _evalScores = {}; _wfTracePool = [];
+  document.getElementById('cmpEvalReference').value = '';
+  document.getElementById('rtab-batch').style.display = 'none';
+  document.getElementById('singleTracesWrap').style.display = 'block';
+  document.getElementById('batchTracesWrap').style.display  = 'none';
+
+  const wrap = document.getElementById('singleTracesWrap');
+  wrap.innerHTML = '';
+  cmpBuildQuerySection(data.query, data.results, 'single', -1, wrap);
+
+  document.getElementById('resultsPanel').style.display = 'block';
+  cmpSwitchTab('traces');
+  document.getElementById('runStatus').textContent = data.results.length + ' model(s)';
+}
+
+// ── RENDER BATCH ──
+function cmpRenderBatch(data) {
+  _cmpData = data; _cmpLastMode = 'batch'; _evalScores = {}; _wfTracePool = [];
+  document.getElementById('cmpEvalReference').value = '';
+  document.getElementById('rtab-batch').style.display = 'inline-flex';
+  document.getElementById('singleTracesWrap').style.display = 'none';
+  document.getElementById('batchTracesWrap').style.display  = 'block';
+
+  const wrap = document.getElementById('batchTracesWrap');
+  wrap.innerHTML = '';
+  data.results_per_query.forEach((qr, qi) => {
+    cmpBuildQuerySection(qr.query, qr.results, 'batch', qi, wrap);
+  });
+
+  cmpRenderBatchAggTable(data.aggregate_per_model);
+  document.getElementById('resultsPanel').style.display = 'block';
+  cmpSwitchTab('traces');
+  document.getElementById('runStatus').textContent = data.total_queries + ' queries × ' + data.aggregate_per_model.length + ' models';
+}
+
+// ── Build one query section (label + horizontal card row + detail panel) ──
+function cmpBuildQuerySection(query, results, mode, qi, parentEl) {
+  const valid    = results.filter(r=>!r.error);
+  const cheapest = valid.length ? valid.reduce((a,b)=>a.total_cost_usd<b.total_cost_usd?a:b) : null;
+  const fastest  = valid.length ? valid.reduce((a,b)=>a.latency_ms<b.latency_ms?a:b)       : null;
+
+  const section = document.createElement('div');
+  section.className = 'c-query-section';
+
+  if (mode === 'batch') {
+    const lbl = document.createElement('div');
+    lbl.className = 'c-query-lbl';
+    lbl.textContent = `Query ${qi+1}`;
+    const txt = document.createElement('div');
+    txt.className = 'c-query-text';
+    txt.textContent = query.length>120 ? query.slice(0,117)+'…' : query;
+    section.appendChild(lbl);
+    section.appendChild(txt);
+  }
+
+  // Horizontal card row
+  const row = document.createElement('div');
+  row.className = 'c-cards-row';
+  row.id = `ccards_${qi}`;
+
+  results.forEach((r, ri) => {
+    const isCh = cheapest && r.model===cheapest.model && !r.error;
+    const isFa = fastest  && r.model===fastest.model  && !r.error;
+    const col  = cmc(ri).border;
+
+    const card = document.createElement('div');
+    card.className = 'c-model-card' + (r.error ? ' has-error' : '');
+    card.dataset.ri = ri;
+    card.onclick = () => cmpSelectCard(qi, ri, results);
+
+    const badgesHtml = [
+      r.error ? `<span class="c-badge b-err">✗ Error</span>` : `<span class="c-badge b-ok">✓</span>`,
+      isCh ? `<span class="c-badge b-cheap">$ Cheapest</span>` : '',
+      isFa ? `<span class="c-badge b-fast">⚡ Fastest</span>`  : '',
+    ].join('');
+
+    if (r.error) {
+      card.innerHTML = `
+        <div class="c-card-head" style="border-left:3px solid ${col}">
+          <div class="c-card-name">${cesc(r.label)}</div>
+          <div class="c-card-sub">${cesc(r.provider)} / ${cesc(r.model)}</div>
+          <div class="c-card-badges" style="margin-top:6px;">${badgesHtml}</div>
+        </div>
+        <div style="padding:10px 12px;font-size:0.78rem;color:var(--red);">${cesc(r.error.slice(0,80))}</div>`;
+    } else {
+      card.innerHTML = `
+        <div class="c-card-head" style="border-left:3px solid ${col}">
+          <div class="c-card-name">${cesc(r.label)}</div>
+          <div class="c-card-sub">${cesc(r.provider)} / ${cesc(r.model)}</div>
+          <div class="c-card-badges">${badgesHtml}</div>
+        </div>
+        <div class="c-metrics-grid">
+          <div class="c-metric" title="Total tokens across all LLM rounds (cumulative)">
+            <div class="c-metric-lbl">Total Tokens</div>
+            <div class="c-metric-val">${cn0(r.total_tokens).toLocaleString()}</div>
+          </div>
+          <div class="c-metric" title="True run cost = sum across all LLM rounds. Agent UI shows last round only.">
+            <div class="c-metric-lbl">Run Cost ⓘ</div>
+            <div class="c-metric-val green">$${cn0(r.total_cost_usd).toFixed(6)}</div>
+          </div>
+          <div class="c-metric" title="Total input tokens across all LLM rounds. Grows each round because context re-sends full history.">
+            <div class="c-metric-lbl">Input ↑rounds</div>
+            <div class="c-metric-val blue">${cn0(r.total_input_tokens).toLocaleString()}</div>
+          </div>
+          <div class="c-metric" title="Total output tokens across all LLM rounds">
+            <div class="c-metric-lbl">Output ↑rounds</div>
+            <div class="c-metric-val">${cn0(r.total_output_tokens).toLocaleString()}</div>
+          </div>
+          <div class="c-metric" style="grid-column:1/-1" title="Number of separate LLM calls made — each tool-calling loop adds one more round">
+            <div class="c-metric-lbl">Latency &nbsp;·&nbsp; LLM Rounds: ${(r.traces||[]).filter(t=>!t.is_tool_node&&(t.input_tokens||t.output_tokens)).length||'?'}</div>
+            <div class="c-metric-val">${cn0(r.latency_ms).toFixed(0)} ms</div>
+          </div>
+        </div>`;
+    }
+    row.appendChild(card);
+  });
+
+  section.appendChild(row);
+
+  // Detail panel (hidden until a card is clicked)
+  const detail = document.createElement('div');
+  detail.id = `cdetail_${qi}`;
+  detail.className = 'c-detail-panel';
+  detail.style.display = 'none';
+  section.appendChild(detail);
+
+  // Per-query charts (batch mode)
+  if (mode === 'batch') {
+    const qChartsDiv = document.createElement('div');
+    qChartsDiv.id = `cqCharts_${qi}`;
+    qChartsDiv.style.cssText = 'margin-top:12px;';
+    qChartsDiv.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
+        <div class="c-chart-panel"><div class="c-chart-label">Tokens</div><div style="height:160px;position:relative;"><canvas id="cqCT_${qi}"></canvas></div></div>
+        <div class="c-chart-panel"><div class="c-chart-label">Cost (USD)</div><div style="height:160px;position:relative;"><canvas id="cqCC_${qi}"></canvas></div></div>
+        <div class="c-chart-panel"><div class="c-chart-label">Latency (ms)</div><div style="height:160px;position:relative;"><canvas id="cqCL_${qi}"></canvas></div></div>
+      </div>`;
+    section.appendChild(qChartsDiv);
+    setTimeout(() => cmpRenderQueryCharts(results, qi), 100);
+  }
+
+  parentEl.appendChild(section);
+}
+
+// ── Select a card → show detail panel ──
+function cmpSelectCard(qi, ri, results) {
+  const cardsRow = document.getElementById(`ccards_${qi}`);
+  cardsRow.querySelectorAll('.c-model-card').forEach((c,i) => {
+    c.classList.toggle('selected', i===ri);
+  });
+
+  const r = results[ri];
+  const detail = document.getElementById(`cdetail_${qi}`);
+
+  const traces = r.traces || [];
+
+  // ── Tool calls summary for the Traces detail panel ──────────────────────────
+  const _allTc = traces.flatMap(t => t.tool_calls  || []);
+  const _allTo = traces.flatMap(t => t.tool_outputs || []);
+  const toolSummaryHtml = (_allTc.length || _allTo.length) ? `
+    <div class="c-sec-lbl">Tool / Skill Calls (${_allTc.length})</div>
+    <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;max-height:180px;overflow-y:auto;margin-bottom:12px;">
+      ${_allTc.map((tc, idx) => {
+        const to = _allTo[idx];
+        return `<div style="margin-bottom:6px;">
+          <div style="font-size:0.76rem;"><span style="margin-right:4px;">🔧</span><b style="color:var(--amber);">${cesc(tc.name)}</b>${tc.args_preview?`<span style="color:var(--muted);font-family:monospace;font-size:0.67rem;margin-left:4px;">(${cesc(tc.args_preview)})</span>`:''}</div>
+          ${to?`<div style="font-size:0.73rem;margin-left:18px;margin-top:2px;"><span style="color:var(--green);">✓ ${cesc(to.name||tc.name)}</span>${to.content_preview?`: <span style="color:var(--muted);font-family:monospace;font-size:0.67rem;">${cesc(to.content_preview)}${to.content_preview.length>=150?'…':''}</span>`:''}  </div>`:''}
+        </div>`;
+      }).join('')}
+      ${_allTo.slice(_allTc.length).map(to =>
+        `<div style="font-size:0.73rem;margin-bottom:4px;"><span style="color:var(--green);">✓ ${cesc(to.name||'result')}</span>${to.content_preview?`: <span style="color:var(--muted);font-family:monospace;font-size:0.67rem;">${cesc(to.content_preview)}${to.content_preview.length>=150?'…':''}</span>`:''}</div>`
+      ).join('')}
+    </div>` : '';
+
+  const bodyHtml = r.error
+    ? `<div style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px;padding:12px;color:var(--red);font-size:0.83rem;">${cesc(r.error)}</div>`
+    : `
+      <div class="c-sec-lbl">Response</div>
+      <div class="c-resp-box">${cesc(r.final_response||'(no response captured)')}</div>
+      <hr class="c-dv">
+      ${toolSummaryHtml}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div>
+          <div class="c-sec-lbl" style="margin-bottom:7px;">Token Breakdown
+            <span style="font-weight:400;font-size:0.65rem;color:var(--muted);text-transform:none;letter-spacing:0;margin-left:6px;" title="All values are cumulative across every LLM call in this run. Each tool-calling round re-sends the full conversation context, so input tokens grow with each round. The original agent UI shows only the last call — this panel shows the true run total.">ⓘ cumulative across all LLM rounds</span>
+          </div>
+          <table class="c-m-table" style="background:var(--surface);">
+            <tr>
+              <td class="ml">LLM rounds</td>
+              <td class="mv" style="color:var(--amber);" title="Number of separate LLM calls made during this run (initial + one per tool-calling loop)">${traces.filter(t=>!t.is_tool_node && (t.input_tokens||t.output_tokens)).length}</td>
+            </tr>
+            <tr><td class="ml">System prompt (1st call)</td><td class="mv" style="color:#818cf8;">${cn0(r.system_prompt_tokens).toLocaleString()}</td></tr>
+            <tr><td class="ml">User query (1st call)</td><td class="mv" style="color:var(--accent);">${cn0(r.user_input_tokens).toLocaleString()}</td></tr>
+            <tr>
+              <td class="ml" title="Sum of input tokens across ALL LLM rounds. Later rounds carry the full context (previous messages + tool results), so this grows with each tool-calling round.">Total input ↑all rounds</td>
+              <td class="mv">${cn0(r.total_input_tokens).toLocaleString()}</td>
+            </tr>
+            <tr><td class="ml" title="Sum of output tokens across all LLM rounds">Total output ↑all rounds</td><td class="mv" style="color:#c084fc;">${cn0(r.total_output_tokens).toLocaleString()}</td></tr>
+            <tr><td class="ml">Total tokens</td><td class="mv">${cn0(r.total_tokens).toLocaleString()}</td></tr>
+            <tr>
+              <td class="ml" title="True run cost = sum of litellm.cost_per_token() across every LLM round. The original agent UI shows only the last round's cost — this is the actual amount billed.">Total run cost (USD)</td>
+              <td class="mv" style="color:var(--green);">$${cn0(r.total_cost_usd).toFixed(6)}</td>
+            </tr>
+            <tr><td class="ml">Latency (wall clock)</td><td class="mv">${cn0(r.latency_ms).toFixed(0)} ms</td></tr>
+          </table>
+          <div style="font-size:0.66rem;color:var(--muted);margin-top:6px;line-height:1.5;padding:6px 8px;background:var(--bg);border-radius:6px;border-left:2px solid var(--border);">
+            <b>Why is cost higher than the agent UI?</b><br>
+            The agent UI shows the <i>last</i> LLM call only. This panel sums all rounds — each tool call adds a new LLM round where the full context (growing with tool results) is re-sent. More rounds = more tokens = higher cost.
+          </div>
+        </div>
+        <div>${cmpBuildWaterfall(traces)}</div>
+      </div>`;
+
+  detail.innerHTML = `
+    <div class="c-detail-head">
+      <div class="c-detail-head-name">
+        <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${cmc(ri).border};flex-shrink:0;"></span>
+        ${cesc(r.label)}
+      </div>
+      <button class="c-detail-close" onclick="cmpCloseDetail('${qi}')">✕ Close</button>
+    </div>
+    <div class="c-detail-body">${bodyHtml}</div>`;
+  detail.style.display = 'block';
+  detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function cmpCloseDetail(qi) {
+  const detail = document.getElementById(`cdetail_${qi}`);
+  if (detail) detail.style.display = 'none';
+  const cardsRow = document.getElementById(`ccards_${qi}`);
+  if (cardsRow) cardsRow.querySelectorAll('.c-model-card').forEach(c => c.classList.remove('selected'));
+}
+
+// ── Per-query mini charts ──
+function cmpRenderQueryCharts(results, qi) {
+  const valid = results.filter(r=>!r.error);
+  if (!valid.length) return;
+  const labels = valid.map(r=>r.label.length>16?r.label.slice(0,14)+'…':r.label);
+  const bgs    = valid.map((_,i)=>cmc(i).bg);
+  const bords  = valid.map((_,i)=>cmc(i).border);
+  cmpMkChart(`cqCT_${qi}`, { type:'bar', data:{ labels, datasets:[
+    { label:'Input',  data:valid.map(r=>cn0(r.total_input_tokens)),  backgroundColor:'rgba(79,142,247,0.75)', borderColor:'#4f8ef7', borderWidth:1 },
+    { label:'Output', data:valid.map(r=>cn0(r.total_output_tokens)), backgroundColor:'rgba(249,115,22,0.65)', borderColor:'#f97316', borderWidth:1 },
+  ]}, options:cmpCo({ legend:true }) });
+  cmpMkChart(`cqCC_${qi}`, { type:'bar', data:{ labels, datasets:[{ data:valid.map(r=>cn0(r.total_cost_usd)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ yCb:v=>'$'+v.toFixed(5) }) });
+  cmpMkChart(`cqCL_${qi}`, { type:'bar', data:{ labels, datasets:[{ data:valid.map(r=>cn0(r.latency_ms)),    backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ horiz:true, xCb:v=>v+'ms' }) });
+}
+
+// ── Viz charts — single ──
+function cmpRenderVizCharts(results) {
+  const valid = results.filter(r=>!r.error);
+  if (!valid.length) return;
+  const labels = valid.map(r=>r.label.length>20?r.label.slice(0,18)+'…':r.label);
+  const bgs    = valid.map((_,i)=>cmc(i).bg);
+  const bords  = valid.map((_,i)=>cmc(i).border);
+  document.getElementById('batchLineWrap').style.display = 'none';
+  cmpMkChart('chartTokens',      { type:'bar', data:{ labels, datasets:[{ label:'Input', data:valid.map(r=>cn0(r.total_input_tokens)), backgroundColor:'rgba(79,142,247,0.75)', borderColor:'#4f8ef7', borderWidth:1 },{ label:'Output', data:valid.map(r=>cn0(r.total_output_tokens)), backgroundColor:'rgba(249,115,22,0.65)', borderColor:'#f97316', borderWidth:1 }]}, options:cmpCo({ legend:true }) });
+  cmpMkChart('chartTotalTokens', { type:'bar', data:{ labels, datasets:[{ data:valid.map(r=>cn0(r.total_tokens)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({}) });
+  cmpMkChart('chartCost',        { type:'bar', data:{ labels, datasets:[{ data:valid.map(r=>cn0(r.total_cost_usd)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ yCb:v=>'$'+v.toFixed(5) }) });
+  cmpMkChart('chartLatency',     { type:'bar', data:{ labels, datasets:[{ data:valid.map(r=>cn0(r.latency_ms)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ horiz:true, xCb:v=>v+'ms' }) });
+}
+
+// ── Viz charts — batch aggregate ──
+function cmpRenderVizChartsAgg(aggs, data) {
+  const labels = aggs.map(a=>a.label.length>20?a.label.slice(0,18)+'…':a.label);
+  const bgs    = aggs.map((_,i)=>cmc(i).bg);
+  const bords  = aggs.map((_,i)=>cmc(i).border);
+  cmpMkChart('chartTokens',      { type:'bar', data:{ labels, datasets:[{ label:'Input', data:aggs.map(a=>cn0(a.total_input_tokens)), backgroundColor:'rgba(79,142,247,0.75)', borderColor:'#4f8ef7', borderWidth:1 },{ label:'Output', data:aggs.map(a=>cn0(a.total_output_tokens)), backgroundColor:'rgba(249,115,22,0.65)', borderColor:'#f97316', borderWidth:1 }]}, options:cmpCo({ legend:true }) });
+  cmpMkChart('chartTotalTokens', { type:'bar', data:{ labels, datasets:[{ data:aggs.map(a=>cn0(a.total_tokens)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({}) });
+  cmpMkChart('chartCost',        { type:'bar', data:{ labels, datasets:[{ data:aggs.map(a=>cn0(a.total_cost_usd)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ yCb:v=>'$'+v.toFixed(5) }) });
+  cmpMkChart('chartLatency',     { type:'bar', data:{ labels, datasets:[{ data:aggs.map(a=>cn0(a.avg_latency_ms)), backgroundColor:bgs, borderColor:bords, borderWidth:1 }]}, options:cmpCo({ horiz:true, xCb:v=>v+'ms' }) });
+  if (data && data.results_per_query && data.results_per_query.length >= 2) {
+    document.getElementById('batchLineWrap').style.display = 'block';
+    const allModels = data.results_per_query[0].results.map(r=>r.label);
+    const qLabels   = data.results_per_query.map((_,i)=>'Q'+(i+1));
+    const datasets  = allModels.map((lbl,mi)=>({ label:lbl, data:data.results_per_query.map(qr=>{ const r=qr.results.find(x=>x.label===lbl); return r&&!r.error?cn0(r.total_cost_usd):null; }), borderColor:cmc(mi).border, backgroundColor:cmc(mi).bg, tension:0.3, pointRadius:5, fill:false, spanGaps:true }));
+    cmpMkChart('chartBatchLine', { type:'line', data:{ labels:qLabels, datasets }, options:cmpCo({ legend:true, yCb:v=>'$'+v.toFixed(5) }) });
+  } else { document.getElementById('batchLineWrap').style.display='none'; }
+}
+
+// ── Batch aggregate table ──
+function cmpRenderBatchAggTable(aggs) {
+  const tbody = document.getElementById('batchAggBody');
+  tbody.innerHTML = '';
+  const minCost = Math.min(...aggs.map(a=>a.total_cost_usd));
+  const minLat  = Math.min(...aggs.map(a=>a.avg_latency_ms));
+  aggs.forEach((a,i) => {
+    const isCh = a.total_cost_usd===minCost;
+    const isFa = a.avg_latency_ms===minLat;
+    const tr = document.createElement('tr');
+    if (isCh) tr.className = 'cheap-row';
+    tr.innerHTML = `
+      <td style="padding:8px 12px;"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${cmc(i).border};flex-shrink:0;"></span>
+        <span style="font-weight:600;">${cesc(a.label)}</span>
+        ${isCh?`<span class="c-badge b-cheap">$ Cheapest</span>`:''}
+        ${isFa?`<span class="c-badge b-fast">⚡ Fastest</span>`:''}
+      </div></td>
+      <td style="text-align:right;padding:8px 12px;">${a.successful_queries}/${a.total_queries}</td>
+      <td style="text-align:right;padding:8px 12px;font-family:monospace;">${a.total_input_tokens.toLocaleString()}</td>
+      <td style="text-align:right;padding:8px 12px;font-family:monospace;">${a.total_output_tokens.toLocaleString()}</td>
+      <td style="text-align:right;padding:8px 12px;font-family:monospace;">${a.total_tokens.toLocaleString()}</td>
+      <td style="text-align:right;padding:8px 12px;font-family:monospace;color:var(--green);">$${a.total_cost_usd.toFixed(6)}</td>
+      <td style="text-align:right;padding:8px 12px;font-family:monospace;">${a.avg_latency_ms.toFixed(0)}ms</td>
+      <td style="text-align:right;padding:8px 12px;${a.error_count>0?'color:var(--red);':''}">${a.error_count}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// ── Chart options (theme-aware) ──
+function cmpCo({ legend=false, horiz=false, yCb=null, xCb=null }={}) {
+  const light = cIsLight();
+  const gc = light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.05)';
+  const tc = light ? '#64748b' : '#6b7a99';
+  const tf = { size: 10 };
+  const base = {
+    responsive:true, maintainAspectRatio:false,
+    plugins: { legend: legend ? { position:'bottom', labels:{ color:light?'#475569':'#8892a4', font:{ size:10 }, boxWidth:10 } } : { display:false }, title:{ display:false } },
+    scales: { x:{ grid:{ color:gc }, ticks:{ color:tc, font:tf } }, y:{ beginAtZero:true, grid:{ color:gc }, ticks:{ color:tc, font:tf } } },
+  };
+  if (horiz) { base.indexAxis='y'; base.scales.x.beginAtZero=true; if(xCb) base.scales.x.ticks.callback=xCb; }
+  else { if(yCb) base.scales.y.ticks.callback=yCb; }
+  return base;
+}
+
+function cmpMkChart(id, cfg) {
+  const canvas = document.getElementById(id); if (!canvas) return;
+  try { const c=Chart.getChart(canvas); if(c) c.destroy(); } catch(e) {}
+  const fresh = canvas.cloneNode(false);
+  canvas.parentNode.replaceChild(fresh, canvas);
+  if (_cmpCharts[id]) { try { _cmpCharts[id].destroy(); } catch(e) {} }
+  _cmpCharts[id] = new Chart(fresh, cfg);
+}
+
+// ── EVALS ──────────────────────────────────────────────────────────────────
+
+let _evalScores = {};   // keyed by query string → list of EvalScore
+let _evalLoading = false;
+let _evalQueryIdx = 0;  // selected query index in batch mode
+let _cmpRefMap = {};    // query → reference answer (loaded from dataset CSV)
+
+function cmpInitEvalsTab() {
+  const isBatch = _cmpLastMode === 'batch';
+  const sel = document.getElementById('evalQuerySelect');
+  sel.style.display = isBatch ? 'inline-block' : 'none';
+  if (isBatch && _cmpData.results_per_query) {
+    sel.innerHTML = _cmpData.results_per_query
+      .map((qr, i) => `<option value="${i}">Q${i+1}: ${cesc(qr.query.slice(0,50))}${qr.query.length>50?'…':''}</option>`)
+      .join('');
+    _evalQueryIdx = 0;
+    sel.value = '0';
+  }
+  cmpRenderEvalsForQuery();
+}
+
+function cmpRenderEvalsForQuery() {
+  const sel = document.getElementById('evalQuerySelect');
+  _evalQueryIdx = parseInt(sel.value || '0', 10);
+  const results = _cmpLastMode === 'single'
+    ? _cmpData.results
+    : (_cmpData.results_per_query[_evalQueryIdx]?.results || []);
+  const query = _cmpLastMode === 'single'
+    ? _cmpData.query
+    : (_cmpData.results_per_query[_evalQueryIdx]?.query || '');
+  const scores = _evalScores[query] || null;
+  cmpRenderEvalColumns(results, scores);
+}
+
+async function cmpRunEval() {
+  if (!_cmpData || _evalLoading) return;
+  _evalLoading = true;
+  const btn = document.getElementById('evalScoreBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<svg class="c-spin" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10" stroke-opacity=".2"/><path d="M12 2a10 10 0 0 1 10 10"/></svg> Scoring…';
+
+  const results = _cmpLastMode === 'single'
+    ? _cmpData.results
+    : (_cmpData.results_per_query[_evalQueryIdx]?.results || []);
+  const query = _cmpLastMode === 'single'
+    ? _cmpData.query
+    : (_cmpData.results_per_query[_evalQueryIdx]?.query || '');
+
+  const responses = results
+    .filter(r => !r.error && r.final_response && r.final_response.trim())
+    .map(r => ({ label: r.label, content: r.final_response }));
+
+  if (!responses.length) {
+    _evalLoading = false;
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Score with AI Judge';
+    return;
+  }
+
+  // Reference: manual textarea takes priority, then auto-lookup from dataset
+  const manualRef = document.getElementById('cmpEvalReference').value.trim();
+  const reference = manualRef || _cmpRefMap[query] || null;
+  if (reference && !manualRef) document.getElementById('cmpEvalReference').value = reference;
+
+  try {
+    const data = await cmpPostJson('/plugin/eval', { query, responses, reference });
+    _evalScores[query] = data.scores;
+    cmpRenderEvalsForQuery();
+  } catch(e) {
+    alert('Eval scoring failed: ' + e.message);
+  } finally {
+    _evalLoading = false;
+    btn.disabled = false;
+    btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg> Re-score';
+  }
+}
+
+function cmpScoreFill(score) {
+  const pct  = score * 10;
+  const color = score >= 7 ? 'var(--green)' : score >= 5 ? 'var(--amber)' : 'var(--red)';
+  const val   = score >= 7 ? 'green' : score >= 5 ? '' : 'red';
+  return `<div style="margin-bottom:7px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+      <span class="c-score-label">SCORE</span>
+      <span class="c-score-val" style="color:${color};">${score}/10</span>
+    </div>
+    <div class="c-score-track"><div class="c-score-fill" style="width:${pct}%;background:${color};"></div></div>
+  </div>`;
+}
+
+function cmpRenderEvalColumns(results, scores) {
+  const scoreMap = {};
+  if (scores) scores.forEach(s => scoreMap[s.label] = s);
+
+  const colsHtml = results.map((r, ri) => {
+    const col   = cmc(ri).border;
+    const score = scoreMap[r.label];
+
+    let evalHtml;
+    if (!score) {
+      evalHtml = `<div style="font-size:0.74rem;color:var(--muted);padding:8px 0;">Not yet scored — click <b>Score with AI Judge</b>.</div>`;
+    } else if (score.error) {
+      evalHtml = `<div style="font-size:0.74rem;color:var(--red);padding:4px 0;">Judge error: ${cesc(score.error.slice(0,100))}</div>`;
+    } else {
+      const hasRef = score.correctness !== null && score.correctness !== undefined;
+      const dims = hasRef
+        ? [
+            { name: 'Relevance',    val: score.relevance },
+            { name: 'Correctness',  val: score.correctness },
+            { name: 'Completeness', val: score.completeness },
+          ]
+        : [
+            { name: 'Relevance',    val: score.relevance },
+            { name: 'Depth',        val: score.depth },
+            { name: 'Completeness', val: score.completeness },
+          ];
+      evalHtml = dims.map(d => {
+        const pct   = d.val * 10;
+        const color = d.val >= 7 ? 'var(--green)' : d.val >= 5 ? 'var(--amber)' : 'var(--red)';
+        return `<div style="margin-bottom:7px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
+            <span class="c-score-label">${d.name}</span>
+            <span class="c-score-val" style="color:${color};">${d.val}/10</span>
+          </div>
+          <div class="c-score-track"><div class="c-score-fill" style="width:${pct}%;background:${color};"></div></div>
+        </div>`;
+      }).join('');
+      if (score.rationale) {
+        evalHtml += `<div style="font-size:0.71rem;color:var(--muted);font-style:italic;margin-top:6px;padding:6px 8px;background:var(--bg);border-radius:6px;border-left:2px solid ${col};">${cesc(score.rationale)}</div>`;
+      }
+    }
+
+    const traces = (r.traces || []);
+
+    // ── Collect all tool calls and outputs across every trace step ────────────
+    const allToolCalls   = traces.flatMap(t => t.tool_calls   || []);
+    const allToolOutputs = traces.flatMap(t => t.tool_outputs || []);
+
+    // ── Tool Calls section ────────────────────────────────────────────────────
+    const toolCallsHtml = (allToolCalls.length || allToolOutputs.length) ? (() => {
+      const callRows = allToolCalls.map((tc, idx) => {
+        const matchOut = allToolOutputs[idx]; // best-effort pairing by index
+        return `
+          <div style="margin-bottom:6px;">
+            <div style="display:flex;align-items:flex-start;gap:5px;font-size:0.73rem;">
+              <span style="flex-shrink:0;margin-top:1px;">🔧</span>
+              <div style="flex:1;overflow:hidden;">
+                <span style="font-weight:700;color:var(--amber);">${cesc(tc.name)}</span>
+                ${tc.args_preview ? `<div style="color:var(--muted);font-family:Consolas,monospace;font-size:0.67rem;margin-top:1px;word-break:break-all;">${cesc(tc.args_preview)}</div>` : ''}
+              </div>
+            </div>
+            ${matchOut ? `
+            <div style="display:flex;align-items:flex-start;gap:5px;font-size:0.73rem;margin-top:3px;padding-left:2px;">
+              <span style="flex-shrink:0;margin-top:1px;">✓</span>
+              <div style="flex:1;overflow:hidden;">
+                <span style="color:var(--green);">${cesc(matchOut.name||tc.name)}</span>
+                ${matchOut.content_preview ? `<div style="color:var(--muted);font-family:Consolas,monospace;font-size:0.67rem;margin-top:1px;word-break:break-all;">${cesc(matchOut.content_preview)}${matchOut.content_preview.length>=150?'…':''}</div>` : ''}
+              </div>
+            </div>` : ''}
+          </div>`;
+      }).join('');
+
+      // Any tool outputs that don't have a matching call (edge case)
+      const extraOuts = allToolOutputs.slice(allToolCalls.length).map(to =>
+        `<div style="display:flex;align-items:flex-start;gap:5px;font-size:0.73rem;margin-bottom:4px;">
+          <span style="flex-shrink:0;">✓</span>
+          <div style="flex:1;overflow:hidden;">
+            <span style="color:var(--green);">${cesc(to.name||'result')}</span>
+            ${to.content_preview ? `<div style="color:var(--muted);font-family:Consolas,monospace;font-size:0.67rem;margin-top:1px;word-break:break-all;">${cesc(to.content_preview)}${to.content_preview.length>=150?'…':''}</div>` : ''}
+          </div>
+        </div>`).join('');
+
+      return `
+        <div style="font-size:0.67rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:6px;">
+          Tool / Skill Calls (${allToolCalls.length})
+        </div>
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:200px;overflow-y:auto;">
+          ${callRows || extraOuts || '<span style="color:var(--muted);font-size:0.72rem;">No tool calls recorded.</span>'}
+          ${callRows ? extraOuts : ''}
+        </div>`;
+    })() : '';
+
+    // ── Step trace table ──────────────────────────────────────────────────────
+    const traceHtml = traces.length ? (() => {
+      const rows = traces.map(t => {
+        const isToolNode = !!t.is_tool_node;
+        const mainRow = isToolNode
+          ? `<tr class="c-tool-node-row" title="Tool execution node — no LLM tokens">
+              <td>🛠 ${cesc(t.node_name)}</td>
+              <td style="text-align:right;color:var(--muted);">—</td>
+              <td style="text-align:right;color:var(--muted);">—</td>
+              <td style="text-align:right">${cn0(t.latency_ms).toFixed(0)}</td>
+             </tr>`
+          : `<tr>
+              <td>${cesc(t.node_name)}</td>
+              <td style="text-align:right">${cn0(t.input_tokens).toLocaleString()}</td>
+              <td style="text-align:right">${cn0(t.output_tokens).toLocaleString()}</td>
+              <td style="text-align:right">${cn0(t.latency_ms).toFixed(0)}</td>
+             </tr>`;
+
+        const tcRows = (t.tool_calls||[]).map(tc =>
+          `<tr style="background:rgba(251,191,36,0.05);">
+            <td colspan="4" style="padding:2px 8px 3px 18px;color:var(--amber);font-style:italic;font-size:0.69rem;">
+              🔧 <b>${cesc(tc.name)}</b>${tc.args_preview?` <span style="color:var(--muted);">(${cesc(tc.args_preview)})</span>`:''}
+            </td>
+           </tr>`).join('');
+
+        const toRows = (t.tool_outputs||[]).map(to =>
+          `<tr style="background:rgba(52,211,153,0.05);">
+            <td colspan="4" style="padding:2px 8px 3px 18px;color:var(--green);font-style:italic;font-size:0.69rem;">
+              ✓ <b>${cesc(to.name||'result')}</b>${to.content_preview?`: <span style="color:var(--muted);">${cesc(to.content_preview)}${to.content_preview.length>=150?'…':''}</span>`:''}
+            </td>
+           </tr>`).join('');
+
+        const previewRow = (!isToolNode && t.content_preview)
+          ? `<tr><td colspan="4" style="color:var(--muted);font-style:italic;padding:2px 8px 5px;font-size:0.69rem;">${cesc(t.content_preview)}${t.content_preview.length>=200?'…':''}</td></tr>`
+          : '';
+
+        return mainRow + tcRows + toRows + previewRow;
+      }).join('');
+
+      return `
+        <div style="font-size:0.67rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:5px;">
+          Step Traces (${traces.length})
+        </div>
+        <div style="overflow-x:auto;max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:6px;">
+          <table class="c-eval-trace-tbl" style="border:none;">
+            <thead><tr>
+              <th>Node</th>
+              <th style="text-align:right">In tok</th>
+              <th style="text-align:right">Out tok</th>
+              <th style="text-align:right">ms</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    })() : '';
+
+    const respHtml = r.error
+      ? `<div style="font-size:0.78rem;color:var(--red);">${cesc(r.error)}</div>`
+      : `<div class="c-eval-resp-box">${cesc(r.final_response || '(no response captured)')}</div>`;
+
+    const metricsHtml = !r.error ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <span style="font-size:0.7rem;font-family:monospace;color:var(--muted);">🔢 ${cn0(r.total_tokens).toLocaleString()} tok</span>
+        <span style="font-size:0.7rem;font-family:monospace;color:var(--green);">$ ${cn0(r.total_cost_usd).toFixed(6)}</span>
+        <span style="font-size:0.7rem;font-family:monospace;color:var(--accent);">⚡ ${cn0(r.latency_ms).toFixed(0)} ms</span>
+      </div>` : '';
+
+    const hr = '<hr style="border:none;border-top:1px solid var(--border);margin:10px 0;">';
+
+    return `<div class="c-eval-col" style="border:1px solid ${col};">
+      <div class="c-eval-col-head" style="border-left:3px solid ${col};">
+        <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};flex-shrink:0;"></span>
+        <span style="font-weight:700;font-size:0.84rem;color:var(--text);">${cesc(r.label)}</span>
+        <span style="font-size:0.64rem;color:var(--muted);font-family:monospace;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:120px;">${cesc(r.provider)}</span>
+      </div>
+      <div class="c-eval-col-body">
+        ${evalHtml}
+        ${hr}
+        ${metricsHtml}
+        ${toolCallsHtml}
+        ${toolCallsHtml ? hr : ''}
+        ${traceHtml}
+        ${traceHtml ? hr : ''}
+        <div style="font-size:0.67rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:5px;">Response</div>
+        ${respHtml}
+      </div>
+    </div>`;
+  }).join('');
+
+  const minWidth = Math.max(results.length * 280, 400);
+  document.getElementById('evalContent').innerHTML =
+    `<div style="display:flex;gap:12px;min-width:${minWidth}px;align-items:flex-start;">${colsHtml}</div>`;
+}
+
+// ── END EVALS ───────────────────────────────────────────────────────────────
+
+function cmpSetLoading(on, msg) {
+  document.getElementById('runBtn').disabled = on;
+  document.getElementById('loadingIndicator').style.display = on ? 'flex':'none';
+  if (msg) document.getElementById('loadingText').textContent = msg;
+}
+
+async function cmpPostJson(url, body) {
+  const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+  if (!res.ok) { const t=await res.text(); throw new Error(`HTTP ${res.status}: ${t}`); }
+  return res.json();
+}
+
+function cmpHandleFileUpload(e) {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const lines = ev.target.result.split('\n');
+    const queries = [];
+    _cmpRefMap = {};
+    lines.forEach(l => {
+      const sep = l.includes('\t') ? '\t' : ',';
+      const parts = l.split(sep);
+      const q = parts[0].replace(/^["']|["']$/g, '').trim();
+      if (!q || /^(query|question|prompt|q)$/i.test(q)) return;
+      queries.push(q);
+      if (parts.length > 1) {
+        const ref = parts.slice(1).join(sep).replace(/^["']|["']$/g, '').trim();
+        if (ref && !/^(reference|answer|expected|ref)$/i.test(ref)) _cmpRefMap[q] = ref;
+      }
+    });
+    document.getElementById('batchInput').value = queries.join('\n');
+    document.getElementById('csvUpload').value = '';
+    const refCount = Object.keys(_cmpRefMap).length;
+    if (refCount > 0) {
+      document.getElementById('cmpDatasetStatus').textContent = `✓ ${queries.length} queries, ${refCount} references loaded`;
+      document.getElementById('cmpDatasetStatus').style.color = 'var(--green)';
+    } else {
+      document.getElementById('cmpDatasetStatus').textContent = `✓ ${queries.length} queries loaded (no reference column found)`;
+      document.getElementById('cmpDatasetStatus').style.color = 'var(--muted)';
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ── LOG VIEWER ──────────────────────────────────────────────────────────────
+
+const _LOG_ORD = { TRACE:0, DEBUG:1, INFO:2, WARN:3, WARNING:3, ERROR:4, CRITICAL:4 };
+let _allLogs    = [];   // every entry received this run (never cleared mid-run)
+let _logSince   = 0;    // ts watermark for incremental polling
+let _logMinOrd  = 2;    // INFO by default
+let _logPollTid = null;
+
+function cmpLogStartPolling() {
+  _allLogs  = [];
+  _logSince = 0;
+  document.getElementById('logList').innerHTML =
+    '<div class="c-log-empty" id="logEmpty">Waiting for backend activity…</div>';
+  document.getElementById('logCount').textContent = '';
+  // Clear buffer on server so we only see this run's logs
+  fetch('/plugin/logs', { method:'DELETE' }).catch(()=>{});
+  _logPollTid = setInterval(cmpLogFetch, 500);
+}
+
+function cmpLogStopPolling() {
+  if (_logPollTid) { clearInterval(_logPollTid); _logPollTid = null; }
+  cmpLogFetch(); // final flush
+}
+
+async function cmpLogFetch() {
+  try {
+    const res = await fetch(`/plugin/logs?since=${_logSince}&level=TRACE`);
+    if (!res.ok) return;
+    const entries = await res.json();
+    if (!entries.length) return;
+    _logSince = entries[entries.length-1].ts;
+    entries.forEach(e => _allLogs.push(e));
+    const empty = document.getElementById('logEmpty');
+    if (empty) empty.remove();
+    cmpLogAppend(entries);
+    document.getElementById('logCount').textContent =
+      `${_allLogs.length} entr${_allLogs.length===1?'y':'ies'}`;
+  } catch(_) {}
+}
+
+function cmpLogAppend(entries) {
+  const list = document.getElementById('logList');
+  entries.forEach(e => {
+    const ord = _LOG_ORD[e.level] ?? 0;
+    if (ord < _logMinOrd) return;
+    const row = document.createElement('div');
+    row.className = 'c-log-row';
+    const d = new Date(e.ts * 1000);
+    const ts = d.toLocaleTimeString('en', { hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit' })
+             + '.' + String(d.getMilliseconds()).padStart(3,'0');
+    const lvl = e.level || 'INFO';
+    const lvlCls = `ll-${lvl.toLowerCase().replace('warning','warn')}`;
+    row.innerHTML =
+      `<span class="c-log-ts">${ts}</span>` +
+      `<span class="c-log-lv ${lvlCls}">${cesc(lvl)}</span>` +
+      `<span class="c-log-mod" title="${cesc(e.module||'')}">${cesc(e.module||'')}</span>` +
+      `<span class="c-log-msg">${cesc(e.message||'')}</span>`;
+    list.appendChild(row);
+  });
+  if (document.getElementById('logAutoScroll')?.checked) {
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+function cmpLogSetMinLevel(level) {
+  _logMinOrd = _LOG_ORD[level] ?? 0;
+  // Update chip active states: all chips at or above selected level become active
+  ['ERROR','WARN','INFO','DEBUG','TRACE'].forEach(l => {
+    const chip = document.getElementById('lvc-'+l);
+    if (!chip) return;
+    const isActive = (_LOG_ORD[l] ?? 0) >= _logMinOrd;
+    chip.classList.toggle('lvc-active', isActive);
+  });
+  // Re-render from the full buffer with the new filter
+  const list = document.getElementById('logList');
+  list.innerHTML = '';
+  cmpLogAppend(_allLogs);
+  document.getElementById('logCount').textContent =
+    `${_allLogs.length} entr${_allLogs.length===1?'y':'ies'}`;
+}
+
+function cmpLogClear() {
+  _allLogs  = [];
+  _logSince = 0;
+  document.getElementById('logList').innerHTML =
+    '<div class="c-log-empty" id="logEmpty">Log cleared.</div>';
+  document.getElementById('logCount').textContent = '';
+  fetch('/plugin/logs', { method:'DELETE' }).catch(()=>{});
+}
+
+// Initialise chip state on page load (INFO active by default)
+(function cmpLogInitChips() {
+  ['ERROR','WARN','INFO','DEBUG','TRACE'].forEach(l => {
+    const chip = document.getElementById('lvc-'+l);
+    if (chip) chip.classList.toggle('lvc-active', (_LOG_ORD[l]??0) >= _logMinOrd);
+  });
+})();
+
+// ── END LOG VIEWER ───────────────────────────────────────────────────────────
+
+function cmpExportHtmlReport() {
+  if (!_cmpData) return;
+  const ts   = new Date().toLocaleString();
+  const mode = _cmpLastMode;
+  function eh(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function fn(v) { return (v==null||!isFinite(+v)) ? 0 : +v; }
+
+  let body = '';
+
+  if (mode === 'single') {
+    const results  = _cmpData.results;
+    const valid    = results.filter(r=>!r.error);
+    const cheapest = valid.length ? valid.reduce((a,b)=>a.total_cost_usd<b.total_cost_usd?a:b) : null;
+    const fastest  = valid.length ? valid.reduce((a,b)=>a.latency_ms<b.latency_ms?a:b) : null;
+    body = `
+      <section>
+        <h2>Query</h2>
+        <blockquote class="qt">${eh(_cmpData.query)}</blockquote>
+      </section>
+      <section>
+        <h2>Model Metrics</h2>
+        <table><thead><tr><th>Model</th><th>Provider</th><th>Input Tok</th><th>Output Tok</th><th>Total Tok</th><th>Cost (USD)</th><th>Latency</th><th>Status</th></tr></thead><tbody>
+        ${results.map(r=>`<tr class="${r.error?'err':''}">
+          <td><b>${eh(r.label)}</b>${r.model===cheapest?.model&&!r.error?' <span class="ch">Cheapest</span>':''}${r.model===fastest?.model&&!r.error?' <span class="fa">Fastest</span>':''}</td>
+          <td>${eh(r.provider)}</td>
+          <td class="n">${r.error?'—':fn(r.total_input_tokens).toLocaleString()}</td>
+          <td class="n">${r.error?'—':fn(r.total_output_tokens).toLocaleString()}</td>
+          <td class="n">${r.error?'—':fn(r.total_tokens).toLocaleString()}</td>
+          <td class="n">${r.error?'—':'$'+fn(r.total_cost_usd).toFixed(6)}</td>
+          <td class="n">${r.error?'—':fn(r.latency_ms).toFixed(0)+' ms'}</td>
+          <td>${r.error?'<span class="tag-err">Error</span>':'<span class="tag-ok">OK</span>'}</td>
+        </tr>`).join('')}
+        </tbody></table>
+      </section>
+      <section>
+        <h2>Responses</h2>
+        ${results.map(r=>`<div class="rb${r.error?' rb-err':''}">
+          <h3>${eh(r.label)} <span class="sub">${eh(r.provider)} / ${eh(r.model)}</span></h3>
+          ${r.error?`<p class="em">${eh(r.error)}</p>`:`<pre class="rp">${eh(r.final_response||'(no response captured)')}</pre>`}
+        </div>`).join('')}
+      </section>`;
+  } else {
+    const aggs    = _cmpData.aggregate_per_model;
+    const minCost = Math.min(...aggs.map(a=>a.total_cost_usd));
+    const minLat  = Math.min(...aggs.map(a=>a.avg_latency_ms));
+    body = `
+      <section>
+        <h2>Aggregate Summary</h2>
+        <p class="meta">${_cmpData.total_queries} queries &times; ${aggs.length} models</p>
+        <table><thead><tr><th>Model</th><th>Passed/Total</th><th>Input Tok</th><th>Output Tok</th><th>Total Tok</th><th>Total Cost</th><th>Avg Latency</th><th>Errors</th></tr></thead><tbody>
+        ${aggs.map(a=>`<tr class="${a.total_cost_usd===minCost?'cheap':''}">
+          <td><b>${eh(a.label)}</b>${a.total_cost_usd===minCost?' <span class="ch">Cheapest</span>':''}${a.avg_latency_ms===minLat?' <span class="fa">Fastest</span>':''}</td>
+          <td class="n">${a.successful_queries}/${a.total_queries}</td>
+          <td class="n">${a.total_input_tokens.toLocaleString()}</td>
+          <td class="n">${a.total_output_tokens.toLocaleString()}</td>
+          <td class="n">${a.total_tokens.toLocaleString()}</td>
+          <td class="n">$${a.total_cost_usd.toFixed(6)}</td>
+          <td class="n">${a.avg_latency_ms.toFixed(0)} ms</td>
+          <td class="n${a.error_count>0?' en':''}">${a.error_count}</td>
+        </tr>`).join('')}
+        </tbody></table>
+      </section>
+      <section>
+        <h2>Per-Query Breakdown</h2>
+        ${_cmpData.results_per_query.map((qr,qi)=>`
+          <div class="qb">
+            <h3>Query ${qi+1}</h3>
+            <blockquote class="qt">${eh(qr.query)}</blockquote>
+            <table><thead><tr><th>Model</th><th>Input Tok</th><th>Output Tok</th><th>Total Tok</th><th>Cost</th><th>Latency</th><th>Status</th></tr></thead><tbody>
+            ${qr.results.map(r=>`<tr class="${r.error?'err':''}">
+              <td><b>${eh(r.label)}</b></td>
+              <td class="n">${r.error?'—':fn(r.total_input_tokens).toLocaleString()}</td>
+              <td class="n">${r.error?'—':fn(r.total_output_tokens).toLocaleString()}</td>
+              <td class="n">${r.error?'—':fn(r.total_tokens).toLocaleString()}</td>
+              <td class="n">${r.error?'—':'$'+fn(r.total_cost_usd).toFixed(6)}</td>
+              <td class="n">${r.error?'—':fn(r.latency_ms).toFixed(0)+' ms'}</td>
+              <td>${r.error?'<span class="tag-err">Error</span>':'<span class="tag-ok">OK</span>'}</td>
+            </tr>`).join('')}
+            </tbody></table>
+            ${qr.results.filter(r=>!r.error).map(r=>`
+              <details><summary>${eh(r.label)} — Response</summary>
+                <pre class="rp">${eh(r.final_response||'(no response)')}</pre>
+              </details>`).join('')}
+          </div>`).join('')}
+      </section>`;
+  }
+
+  const modeLabel = mode==='single' ? 'Single Query' : `Batch (${_cmpData.total_queries} queries)`;
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<title>LLM Comparison Report</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;font-size:14px;color:#1e293b;background:#fff;max-width:1100px;margin:0 auto;padding:32px}
+header{border-bottom:2px solid #3b82f6;padding-bottom:16px;margin-bottom:28px}
+header h1{margin:0 0 5px;font-size:1.4rem;color:#0f172a}
+.meta{font-size:0.8rem;color:#64748b;margin:0 0 14px}
+h2{font-size:1rem;color:#0f172a;margin:0 0 12px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
+h3{font-size:0.9rem;color:#1e293b;margin:14px 0 8px}
+section{margin-bottom:32px}
+.qt{background:#f8fafc;border-left:3px solid #3b82f6;margin:0 0 14px;padding:10px 14px;border-radius:0 6px 6px 0;font-size:0.88rem;color:#334155;white-space:pre-wrap;word-break:break-word}
+table{width:100%;border-collapse:collapse;font-size:0.79rem;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin-bottom:14px}
+th{background:#f8fafc;color:#64748b;font-weight:700;padding:8px 11px;text-align:left;border-bottom:1px solid #e2e8f0;font-size:0.68rem;text-transform:uppercase;letter-spacing:.04em}
+td{padding:7px 11px;border-bottom:1px solid #f1f5f9;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+.n{text-align:right;font-family:monospace}
+.err td{background:#fef2f2}
+.en{color:#dc2626}
+.cheap td{background:#f0fdf4}
+.ch{background:#dcfce7;color:#166534;border-radius:9999px;padding:1px 6px;font-size:.65rem;font-weight:700}
+.fa{background:#dbeafe;color:#1d4ed8;border-radius:9999px;padding:1px 6px;font-size:.65rem;font-weight:700}
+.tag-ok{background:#dcfce7;color:#166534;border-radius:9999px;padding:1px 6px;font-size:.65rem;font-weight:700}
+.tag-err{background:#fee2e2;color:#991b1b;border-radius:9999px;padding:1px 6px;font-size:.65rem;font-weight:700}
+.rb{border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin-bottom:14px}
+.rb h3{background:#f8fafc;padding:10px 14px;margin:0;border-bottom:1px solid #e2e8f0;font-size:0.85rem}
+.rb-err h3{background:#fef2f2}
+.sub{font-size:0.7rem;color:#94a3b8;font-weight:400;font-family:monospace}
+.rp{background:#f8fafc;padding:12px 14px;margin:0;font-size:0.8rem;line-height:1.7;white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;color:#334155}
+.em{color:#dc2626;padding:10px 14px;margin:0}
+.qb{border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin-bottom:14px}
+details{margin-bottom:8px;border:1px solid #e2e8f0;border-radius:6px;overflow:hidden}
+summary{padding:8px 12px;cursor:pointer;background:#f8fafc;font-size:.8rem;font-weight:600;user-select:none}
+summary:hover{background:#f1f5f9}
+@media print{body{padding:16px}section{page-break-inside:avoid}}
+</style></head><body>
+<header>
+  <h1>LLM Comparison Report</h1>
+  <div class="meta">Generated: ${eh(ts)} &nbsp;|&nbsp; Mode: ${eh(modeLabel)}</div>
+</header>
+${body}
+</body></html>`;
+
+  const blob = new Blob([html], { type:'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `llm-comparison-${new Date().toISOString().slice(0,16).replace(/[T:]/g,'-')}.html`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+// ── WATERFALL ────────────────────────────────────────────────────────────────
+
+function cmpBuildWaterfall(traces) {
+  if (!traces || !traces.length)
+    return '<div style="color:var(--muted);font-size:0.75rem;padding:8px 0;">No trace data available.</div>';
+
+  const poolIdx  = _wfTracePool.length;
+  _wfTracePool.push(traces);
+
+  const totalMs  = traces.reduce((s, t) => s + (t.latency_ms || 0), 0) || 1;
+  const llmSteps = traces.filter(t => !t.is_tool_node && (t.input_tokens || t.output_tokens)).length;
+
+  let traceIdx = 0;
+  const rows = traces.map(t => {
+    const isLLM    = !t.is_tool_node && (t.input_tokens || t.output_tokens);
+    const barColor = isLLM ? 'var(--accent)' : 'var(--green)';
+    const pct      = Math.max(0.5, ((t.latency_ms || 0) / totalMs) * 100).toFixed(1);
+    const dispName = (t.tool_outputs && t.tool_outputs[0] && t.tool_outputs[0].name) || t.node_name;
+    const icon     = isLLM ? '🤖' : '🔧';
+    const ti       = traceIdx++;
+    return `<tr class="c-wf-row" id="cwfr_${poolIdx}_${ti}" onclick="cmpOpenTracePanel(${poolIdx},${ti})" style="background:var(--card);border-bottom:1px solid var(--border);">
+      <td style="padding:5px 10px;width:148px;max-width:148px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:0.72rem;color:var(--text);">
+        <span style="color:${isLLM ? 'var(--accent)' : 'var(--green)'};">${icon}</span>
+        <span style="margin-left:4px;">${cesc(dispName)}</span>
+      </td>
+      <td style="padding:5px 10px;width:50px;text-align:right;font-size:0.69rem;font-family:monospace;color:var(--muted);">${(t.latency_ms||0).toFixed(0)}</td>
+      <td style="padding:5px 10px;">
+        <div style="background:var(--border);border-radius:3px;height:10px;overflow:hidden;">
+          <div style="width:${pct}%;background:${barColor};height:100%;border-radius:3px;"></div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  return `<div>
+    <div style="font-size:0.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-bottom:5px;display:flex;align-items:center;justify-content:space-between;">
+      <span>Timeline · click row for details</span>
+      <span style="font-weight:400;display:flex;align-items:center;gap:8px;">
+        <span style="display:inline-flex;align-items:center;gap:3px;">
+          <span style="width:8px;height:8px;border-radius:2px;background:var(--accent);display:inline-block;"></span>LLM (${llmSteps})
+        </span>
+        <span style="display:inline-flex;align-items:center;gap:3px;">
+          <span style="width:8px;height:8px;border-radius:2px;background:var(--green);display:inline-block;"></span>Tool
+        </span>
+      </span>
+    </div>
+    <div style="overflow-x:auto;border:1px solid var(--border);border-radius:6px;background:var(--card);">
+      <table style="width:100%;border-collapse:collapse;">
+        <thead><tr>
+          <th style="padding:5px 10px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;background:var(--surface);border-bottom:1px solid var(--border);width:148px;">Node</th>
+          <th style="padding:5px 10px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:right;background:var(--surface);border-bottom:1px solid var(--border);width:50px;">ms</th>
+          <th style="padding:5px 10px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--border);">Timeline</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  </div>`;
+}
+
+function cmpOpenTracePanel(poolIdx, traceIdx) {
+  const traces = _wfTracePool[poolIdx];
+  if (!traces) return;
+  const t = traces[traceIdx];
+  if (!t) return;
+
+  document.querySelectorAll('.c-wf-row-sel').forEach(r => r.classList.remove('c-wf-row-sel'));
+  const row = document.getElementById(`cwfr_${poolIdx}_${traceIdx}`);
+  if (row) row.classList.add('c-wf-row-sel');
+
+  const isLLM    = !t.is_tool_node && (t.input_tokens || t.output_tokens);
+  const dispName = (t.tool_outputs && t.tool_outputs[0] && t.tool_outputs[0].name) || t.node_name;
+  document.getElementById('cTdpTitle').textContent = (isLLM ? '🤖 ' : '🔧 ') + dispName;
+
+  let body = '';
+  const tcs = t.tool_calls   || [];
+  const tos = t.tool_outputs || [];
+
+  if (tcs.length) {
+    tcs.forEach((tc, i) => {
+      body += cmpCodeBlock('Input · ' + tc.name, tc.args_preview || '(no input preview)');
+      const to = tos[i];
+      if (to) body += cmpCodeBlock('Output · ' + (to.name || tc.name), to.content_preview || '(no output preview)');
+    });
+  } else if (tos.length) {
+    tos.forEach(to => body += cmpCodeBlock('Output · ' + (to.name || 'result'), to.content_preview || '(no output)'));
+  } else {
+    if (t.content_preview) body += cmpCodeBlock('Response', t.content_preview);
+    if (isLLM) {
+      body += `<div style="margin-top:10px;font-size:0.72rem;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap;">
+        <span>In: <b style="color:var(--text);">${(t.input_tokens||0).toLocaleString()}</b> tok</span>
+        <span>Out: <b style="color:var(--text);">${(t.output_tokens||0).toLocaleString()}</b> tok</span>
+        <span>Cost: <b style="color:var(--green);">$${(t.cost_usd||0).toFixed(6)}</b></span>
+        <span>Latency: <b style="color:var(--accent);">${(t.latency_ms||0).toFixed(0)} ms</b></span>
+      </div>`;
+    }
+  }
+
+  if (!body) body = '<div style="color:var(--muted);font-size:0.74rem;padding:4px 0;">No detail data for this step.</div>';
+  document.getElementById('cTdpBody').innerHTML = body;
+  document.getElementById('cTraceDetailPanel').style.display = 'block';
+}
+
+function cmpCloseTracePanel() {
+  document.getElementById('cTraceDetailPanel').style.display = 'none';
+  document.querySelectorAll('.c-wf-row-sel').forEach(r => r.classList.remove('c-wf-row-sel'));
+}
+
+function cmpCodeBlock(label, content) {
+  if (!content) return '';
+  const escaped = String(content).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return `<div style="margin-bottom:14px;">
+    <div style="font-size:0.63rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+      <span style="width:2px;height:10px;background:#E8451A;border-radius:1px;display:inline-block;flex-shrink:0;"></span>${cesc(label)}
+    </div>
+    <div style="background:#0d1117;color:#e6edf3;border:1px solid var(--border);border-radius:8px;padding:12px 14px;font-family:Consolas,monospace;font-size:0.74rem;line-height:1.75;overflow-x:auto;max-height:280px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;">${escaped}</div>
+  </div>`;
+}
+
+// ── END WATERFALL ────────────────────────────────────────────────────────────
+</script>
+{% endblock %}
